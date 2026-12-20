@@ -42,6 +42,9 @@ See the [supported-versions policy](SUPPORT.md) for the meaning of releases befo
   `unicode61` behavior ([#29](https://github.com/neul-labs/fast-crewai/pull/29)).
 - Restrict CrewAI to `>=0.5.0,<1.10.0` so installation does not select a release
   whose memory APIs the shim does not support ([#2](https://github.com/neul-labs/fast-crewai/issues/2)).
+- Report the memory, tools, tasks and database components as available in
+  `fast-crewai status` when the Rust extension is loaded
+  ([#36](https://github.com/neul-labs/fast-crewai/issues/36)).
 
 ## [0.1.5] - 2026-05-06
 

@@ -7,7 +7,10 @@ Rust extension: availability is patched where the output depends on it.
 """
 
 import json
+import re
 import sys
+import types
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -35,6 +38,21 @@ def set_acceleration_available(monkeypatch, available):
     monkeypatch.setattr(utils, "HAS_ACCELERATION_IMPLEMENTATION", available)
 
 
+def exported_classes():
+    """The class names ``fast_crewai._core`` registers, read from its source."""
+    source = Path(__file__).resolve().parents[1] / "src" / "lib.rs"
+    return re.findall(r"add_class::<(\w+)>", source.read_text(encoding="utf-8"))
+
+
+def install_stand_in_core(monkeypatch, class_names):
+    """Make ``fast_crewai._core`` a module exporting exactly ``class_names``."""
+    core = types.ModuleType("fast_crewai._core")
+    for name in class_names:
+        setattr(core, name, type(name, (), {}))
+    monkeypatch.setitem(sys.modules, "fast_crewai._core", core)
+    set_acceleration_available(monkeypatch, True)
+
+
 class TestStatus:
     @pytest.mark.parametrize("available, answer", [(True, "Yes"), (False, "No")])
     def test_reports_availability(self, run_cli, monkeypatch, available, answer):
@@ -56,6 +74,32 @@ class TestStatus:
         listed = dict(line.strip().split(": ") for line in lines[start:])
         assert sorted(listed) == sorted(COMPONENTS)
         assert set(listed.values()) <= {"Yes", "No"}
+
+    def test_finds_every_component_the_extension_exports(self, run_cli, monkeypatch):
+        install_stand_in_core(monkeypatch, exported_classes())
+
+        out = run_cli("status")
+
+        for component in COMPONENTS:
+            assert f"  {component}: Yes" in out
+
+    @pytest.mark.parametrize("missing", COMPONENTS)
+    def test_reports_a_component_the_extension_lacks(self, run_cli, monkeypatch, missing):
+        marker = {
+            "memory": "Memory",
+            "tools": "Tool",
+            "tasks": "Task",
+            "serialization": "Message",
+            "database": "SQLite",
+        }[missing]
+        names = [name for name in exported_classes() if marker not in name]
+        install_stand_in_core(monkeypatch, names)
+
+        out = run_cli("status")
+
+        for component in COMPONENTS:
+            answer = "No" if component == missing else "Yes"
+            assert f"  {component}: {answer}" in out
 
     def test_prints_each_component_state(self, run_cli, monkeypatch):
         set_acceleration_available(monkeypatch, True)

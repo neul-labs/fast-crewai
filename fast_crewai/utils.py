@@ -46,11 +46,11 @@ def get_acceleration_status() -> dict:
     if HAS_ACCELERATION_IMPLEMENTATION:
         try:
             from ._core import (
-                AcceleratedMemoryStorage,
-                AcceleratedSQLiteWrapper,
-                AcceleratedTaskExecutor,
-                AcceleratedToolExecutor,
                 AgentMessage,
+                RustMemoryStorage,
+                RustSQLiteWrapper,
+                RustTaskExecutor,
+                RustToolExecutor,
             )
 
             status["components"] = {
@@ -72,21 +72,21 @@ def get_acceleration_status() -> dict:
 
             # This is a simplified check - in practice, you'd want more detailed checking
             try:
-                from ._core import AcceleratedMemoryStorage  # noqa: F401
+                from ._core import RustMemoryStorage  # noqa: F401
 
                 status["components"]["memory"] = True
             except ImportError:
                 pass
 
             try:
-                from ._core import AcceleratedToolExecutor  # noqa: F401
+                from ._core import RustToolExecutor  # noqa: F401
 
                 status["components"]["tools"] = True
             except ImportError:
                 pass
 
             try:
-                from ._core import AcceleratedTaskExecutor  # noqa: F401
+                from ._core import RustTaskExecutor  # noqa: F401
 
                 status["components"]["tasks"] = True
             except ImportError:
@@ -100,7 +100,7 @@ def get_acceleration_status() -> dict:
                 pass
 
             try:
-                from ._core import AcceleratedSQLiteWrapper  # noqa: F401
+                from ._core import RustSQLiteWrapper  # noqa: F401
 
                 status["components"]["database"] = True
             except ImportError:
