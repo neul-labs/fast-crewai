@@ -17,6 +17,13 @@ See the [supported-versions policy](SUPPORT.md) for the meaning of releases befo
   a PyPI badge, and automated GitHub Release creation for tag pushes.
 - Add `is_rust_available()` to report whether the native Rust extension is
   active and stop silently skipping Rust-path tests ([#18](https://github.com/neul-labs/fast-crewai/pull/18)).
+- Add `fast_crewai.shim.get_shim_status()` and a shim section in `fast-crewai status`.
+  They report the installed CrewAI version, whether it is in the supported range,
+  which patch targets exist, and whether CrewAI actually uses each replacement
+  ([#2](https://github.com/neul-labs/fast-crewai/issues/2)).
+- Warn once with `FastCrewAIShimWarning` when the shim accelerates no CrewAI code
+  path. This is the case on CrewAI 1.9.3 and 1.15.54
+  ([#2](https://github.com/neul-labs/fast-crewai/issues/2)).
 - Add Hypothesis property-based parity tests for Rust and Python memory search,
   memory listing, message serialization, and serializer output
   ([#26](https://github.com/neul-labs/fast-crewai/pull/26)).
@@ -34,6 +41,12 @@ See the [supported-versions policy](SUPPORT.md) for the meaning of releases befo
   future minor release ([#38](https://github.com/neul-labs/fast-crewai/issues/38)).
 
 ### Fixed
+
+- `enable_acceleration(verbose=True)` no longer logs speed-up figures for patches
+  CrewAI does not use; it logs the status summary instead
+  ([#2](https://github.com/neul-labs/fast-crewai/issues/2)).
+- Calling `enable_acceleration()` twice no longer replaces the saved original class
+  with the patched one, so `disable_acceleration()` restores CrewAI's class.
 
 - Stop patching CrewAI's `BaseTool` and `CrewStructuredTool` from the shim. The patch
   replaced `crewai.tools.base_tool.BaseTool`, which `from crewai.tools import BaseTool`

@@ -71,7 +71,8 @@ class TestStatus:
         lines = run_cli("status").splitlines()
 
         start = lines.index("Components Available:") + 1
-        listed = dict(line.strip().split(": ") for line in lines[start:])
+        end = lines.index("", start)
+        listed = dict(line.strip().split(": ") for line in lines[start:end])
         assert sorted(listed) == sorted(COMPONENTS)
         assert set(listed.values()) <= {"Yes", "No"}
 

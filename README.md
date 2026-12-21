@@ -2,7 +2,7 @@
 
 **Rust-powered acceleration for CrewAI** - serde-based message serialization, SQLite FTS5 search with BM25 ranking, TF-IDF memory search and dependency-aware task scheduling, with a one-line shim for existing CrewAI projects.
 
-> **Status:** The shim targets CrewAI's memory and storage classes from before CrewAI 1.10 (last passing compatibility run: CrewAI 1.7.2, January 2026). CrewAI 1.10 replaced that memory system, so on current releases the shim applies few or no patches ([#2](https://github.com/neul-labs/fast-crewai/issues/2), [#4](https://github.com/neul-labs/fast-crewai/issues/4)). Performance figures are being re-measured end to end on a current CrewAI release ([#3](https://github.com/neul-labs/fast-crewai/issues/3)).
+> **Status:** The shim does not currently speed up any CrewAI code path, on CrewAI 1.9.3 or on the latest release (1.15.54). It replaces classes in the CrewAI modules that define them, but CrewAI has already imported the originals elsewhere and keeps using them. CrewAI 1.10 also removed most of the classes it targets. The shim now says this at runtime with a `FastCrewAIShimWarning`, and `fast-crewai status` shows the details ([#2](https://github.com/neul-labs/fast-crewai/issues/2), [#4](https://github.com/neul-labs/fast-crewai/issues/4)). The Rust components work when you use them directly. Performance figures are being re-measured end to end on a current CrewAI release ([#3](https://github.com/neul-labs/fast-crewai/issues/3)).
 
 [![CI](https://github.com/neul-labs/fast-crewai/workflows/CI/badge.svg)](https://github.com/neul-labs/fast-crewai/actions)
 [![Compatibility](https://github.com/neul-labs/fast-crewai/workflows/CrewAI%20Compatibility%20Tests/badge.svg)](https://github.com/neul-labs/fast-crewai/blob/main/COMPATIBILITY.md)
@@ -30,7 +30,32 @@ import fast_crewai.shim  # Add this before importing CrewAI
 from crewai import Agent, Task, Crew  # Your existing code remains unchanged!
 ```
 
-That's it! On CrewAI releases before 1.10 (tested with 1.7.2), the shim swaps in Rust-backed memory and storage components. See the Status note above for current releases.
+See the Status note above: today the shim imports cleanly but does not accelerate CrewAI. Use the components directly (see How It Works) for the Rust code paths.
+
+### Check what the shim does on your CrewAI version
+
+```bash
+fast-crewai status --verbose
+```
+
+or from Python:
+
+```python
+from fast_crewai.shim import get_shim_status
+
+status = get_shim_status()
+print(status["summary"])                 # plain-language summary
+print(status["accelerated_components"])  # [] means nothing is accelerated
+```
+
+For each patch target, `status["patches"]` tells you whether the class exists in your CrewAI version, whether it was replaced, and which CrewAI modules still use the original class. When nothing is accelerated, importing the shim warns once with `FastCrewAIShimWarning`. Silence it with `warnings.filterwarnings("ignore", category=FastCrewAIShimWarning)` if you only use the components directly.
+
+Measured with this release:
+
+| CrewAI | Patch targets found | Replacements CrewAI uses | Accelerated components |
+|--------|---------------------|--------------------------|------------------------|
+| 1.9.3 | 9 of 9 | 0 | none |
+| 1.15.54 (latest) | 3 of 9 (`Task`, `Crew`, `KickoffTaskOutputsSQLiteStorage`) | 0 | none |
 
 ## 🏎️ What Gets Faster
 
@@ -46,17 +71,15 @@ See [BENCHMARK.md](BENCHMARK.md) for detailed performance data.
 
 ## 🤝 How It Works
 
-Fast-CrewAI uses **smart monkey patching** that seamlessly integrates with your existing CrewAI code:
+The shim uses **monkey patching**: `import fast_crewai.shim` replaces CrewAI classes (memory storage, SQLite storage, `Task`, `Crew`) in the modules that define them. It does not patch CrewAI's tool classes ([#38](https://github.com/neul-labs/fast-crewai/issues/38)).
+
+That replacement does not reach the names CrewAI already imported, such as `crewai.Task` or the memory classes `crewai.crew` uses, so CrewAI keeps running its own classes. `get_shim_status()` checks this for every patch target. The `Task` and `Crew` wrappers also only call CrewAI's own methods. Making the shim effective on current CrewAI is tracked in [#2](https://github.com/neul-labs/fast-crewai/issues/2).
+
+To use the Rust code paths today, call the components directly:
 
 ```python
-# Your existing CrewAI code - no changes needed!
-from crewai import Agent, Task, Crew  # This automatically gets accelerated!
-
-# Just add this line once at the top of your main file
-import fast_crewai.shim  # Activates acceleration for supported CrewAI components
+from fast_crewai import AcceleratedMemoryStorage, AcceleratedSQLiteWrapper, AgentMessage
 ```
-
-The shim swaps CrewAI's memory and storage classes for Rust-backed ones (CrewAI before 1.10) and wraps `Task` and `Crew` through **dynamic inheritance**. It does not patch CrewAI's tool classes ([#38](https://github.com/neul-labs/fast-crewai/issues/38)).
 
 ## 📦 Installation
 
@@ -209,7 +232,7 @@ See [SUPPORT.md](SUPPORT.md) for the complete CrewAI/Python support matrix, 0.x 
 
 ### Dependencies
 
-- **CrewAI**: `>=0.5.0,<1.10.0`; last passing compatibility run used 1.7.2 (January 2026). CrewAI 1.10+ is not yet supported by the shim ([#2](https://github.com/neul-labs/fast-crewai/issues/2), [#4](https://github.com/neul-labs/fast-crewai/issues/4))
+- **CrewAI**: `>=0.5.0,<1.10.0`; last passing compatibility run used 1.7.2 (January 2026). CrewAI 1.10+ is not yet supported by the shim, and on 1.9.3 the shim's replacements do not reach CrewAI either (see `fast-crewai status`) ([#2](https://github.com/neul-labs/fast-crewai/issues/2), [#4](https://github.com/neul-labs/fast-crewai/issues/4))
 - **Rust toolchain**: Optional, for native extensions (provides maximum performance)
   - PyO3 0.23+ is used for Python-Rust bindings
   - Falls back to pure Python if Rust extensions aren't available

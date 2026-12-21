@@ -62,11 +62,44 @@ def status_cmd(verbose=False):
         for component, is_available in status.get("components", {}).items():
             print(f"  {component}: {'Yes' if is_available else 'No'}")
 
+    _print_shim_status(verbose)
+
     if verbose:
         print("\nEnvironment Configuration:")
         env_info = get_environment_info()
         for key, value in env_info.items():
             print(f"  {key}: {value}")
+
+
+def _print_shim_status(verbose=False):
+    """Show what ``import fast_crewai.shim`` changes on the installed CrewAI."""
+    import warnings
+
+    print("\nShim on the installed CrewAI:")
+    with warnings.catch_warnings():
+        # The summary printed below says the same thing as the warning.
+        warnings.simplefilter("ignore")
+        from .shim import enable_acceleration, get_shim_status
+
+        status = get_shim_status()
+        if not status["enabled"] and status["crewai_version"] is not None:
+            enable_acceleration()
+            status = get_shim_status()
+
+    print(f"  CrewAI version: {status['crewai_version'] or 'not installed'}")
+    print(f"  Supported CrewAI range: {status['supported_crewai_range']}")
+    accelerated = ", ".join(status["accelerated_components"]) or "none"
+    print(f"  Accelerated components: {accelerated}")
+    print(f"  {status['summary']}")
+    if verbose:
+        for patch in status["patches"]:
+            if not patch["applied"]:
+                state = "target not found"
+            elif patch["reaches_crewai"]:
+                state = "replaced, used by CrewAI"
+            else:
+                state = "replaced, CrewAI still uses the original"
+            print(f"    {patch['target']}: {state}")
 
 
 def env_cmd(verbose=False):

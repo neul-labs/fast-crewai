@@ -53,6 +53,11 @@ def _monkey_patch_class(module_path: str, class_name: str, new_class: Any) -> bo
 CrewAI's tool classes are not replaced. `AcceleratedToolExecutor` can be used directly for
 result caching and argument validation ([#38](https://github.com/neul-labs/fast-crewai/issues/38)).
 
+`fast_crewai.shim.get_shim_status()` reports, for the installed CrewAI version, which of these
+targets exist, which were replaced, and which CrewAI modules still use the original class. On
+CrewAI 1.9.3 and 1.15.54 no replacement reaches CrewAI, so nothing is accelerated and importing
+the shim warns once with `FastCrewAIShimWarning` ([#2](https://github.com/neul-labs/fast-crewai/issues/2)).
+
 ## Dynamic Inheritance Pattern
 
 Fast-CrewAI uses dynamic inheritance to maintain full API compatibility. Accelerated classes inherit from the original CrewAI classes:

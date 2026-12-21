@@ -8,13 +8,19 @@ Or:
     import crewai
     from fast_crewai.shim import enable_acceleration
     enable_acceleration()
+
+To see what the shim changed on the installed CrewAI version:
+    from fast_crewai.shim import get_shim_status
+    print(get_shim_status()["summary"])
 """
 
 import importlib
 import logging
 import sys
 import threading
-from typing import Any
+import warnings
+from importlib import metadata
+from typing import Any, Optional
 
 # Configure module logger
 _logger = logging.getLogger(__name__)
@@ -23,8 +29,32 @@ _logger = logging.getLogger(__name__)
 _original_classes = {}
 _original_classes_lock = threading.Lock()
 
+# CrewAI range the shim was written for. Keep in step with pyproject.toml and SUPPORT.md.
+SUPPORTED_CREWAI_RANGE = ">=0.5.0,<1.10.0"
+_FIRST_UNSUPPORTED_CREWAI = (1, 10)
 
-def _monkey_patch_class(module_path: str, class_name: str, new_class: Any) -> bool:
+# Components whose replacement classes do work of their own. The Task and Crew
+# wrappers only call CrewAI's methods, so a task patch never counts as acceleration.
+_ACCELERATING_COMPONENTS = ("memory", "database")
+
+# One record per patch target from the last enable_acceleration() run.
+_patch_records: dict = {}
+_shim_enabled = False
+_warned_inactive = False
+
+
+class FastCrewAIShimWarning(UserWarning):
+    """Warned once when the shim accelerates no CrewAI code path."""
+
+
+def _record_patch(component: str, target: str, applied: bool) -> None:
+    with _original_classes_lock:
+        _patch_records[target] = {"component": component, "applied": applied}
+
+
+def _monkey_patch_class(
+    module_path: str, class_name: str, new_class: Any, component: str = "other"
+) -> bool:
     """
     Replace a class in a module with a new implementation.
 
@@ -32,10 +62,12 @@ def _monkey_patch_class(module_path: str, class_name: str, new_class: Any) -> bo
         module_path: Path to the module (e.g., 'crewai.memory')
         class_name: Name of the class to replace
         new_class: New class implementation
+        component: Component name used in get_shim_status()
 
     Returns:
         bool: True if successful, False otherwise
     """
+    target = f"{module_path}.{class_name}"
     try:
         # Import the module
         if module_path in sys.modules:
@@ -43,25 +75,151 @@ def _monkey_patch_class(module_path: str, class_name: str, new_class: Any) -> bo
         else:
             module = importlib.import_module(module_path)
 
-        # Save original class if it exists
+        # Save the original class. A repeated call finds new_class already in
+        # place and must not overwrite the saved original with it.
         if hasattr(module, class_name):
             original_class = getattr(module, class_name)
             with _original_classes_lock:
-                _original_classes[f"{module_path}.{class_name}"] = original_class
+                if original_class is not new_class or target not in _original_classes:
+                    _original_classes[target] = original_class
 
         # Replace the class
         setattr(module, class_name, new_class)
+        _record_patch(component, target, True)
         return True
 
     except ImportError as e:
         _logger.debug(f"Could not import module {module_path}: {e}")
-        return False
     except AttributeError as e:
         _logger.debug(f"Class {class_name} not found in {module_path}: {e}")
-        return False
     except Exception as e:
         _logger.warning(f"Unexpected error patching {module_path}.{class_name}: {e}")
-        return False
+    _record_patch(component, target, False)
+    return False
+
+
+def _installed_crewai_version() -> Optional[str]:
+    try:
+        return metadata.version("crewai")
+    except metadata.PackageNotFoundError:
+        return None
+
+
+def _in_supported_range(version: Optional[str]) -> Optional[bool]:
+    """Whether a CrewAI version is below 1.10. None when it cannot be parsed."""
+    if version is None:
+        return None
+    try:
+        major, minor = (int(part) for part in version.split(".")[:2])
+    except ValueError:
+        return None
+    return (major, minor) < _FIRST_UNSUPPORTED_CREWAI
+
+
+def _modules_still_using(original: Any) -> list:
+    """Names of loaded crewai modules that still hold ``original`` under some name."""
+    holders = []
+    for name, module in list(sys.modules.items()):
+        if module is None or not (name == "crewai" or name.startswith("crewai.")):
+            continue
+        try:
+            values = list(vars(module).values())
+        except TypeError:
+            continue
+        if any(value is original for value in values):
+            holders.append(name)
+    return sorted(holders)
+
+
+def get_shim_status() -> dict:
+    """
+    Report what the shim changed on the installed CrewAI version.
+
+    Replacing a class in the module that defines it does not change modules
+    that imported the class earlier, such as ``crewai`` itself. Each patch is
+    therefore checked for whether any loaded ``crewai`` module still holds the
+    original class.
+
+    Returns:
+        dict with ``crewai_version``, ``crewai_in_supported_range``,
+        ``supported_crewai_range``, ``enabled``, ``patches`` (one entry per
+        target with ``component``, ``target``, ``applied``, ``reaches_crewai``
+        and ``original_still_used_in``), ``accelerated_components`` and a
+        plain-language ``summary``.
+    """
+    version = _installed_crewai_version()
+    with _original_classes_lock:
+        records = {target: dict(record) for target, record in _patch_records.items()}
+        originals = dict(_original_classes)
+
+    patches = []
+    for target, record in records.items():
+        still_used_in: list = []
+        if record["applied"] and target in originals:
+            still_used_in = _modules_still_using(originals[target])
+        patches.append(
+            {
+                "component": record["component"],
+                "target": target,
+                "applied": record["applied"],
+                "reaches_crewai": record["applied"] and not still_used_in,
+                "original_still_used_in": still_used_in,
+            }
+        )
+
+    accelerated = sorted(
+        {
+            patch["component"]
+            for patch in patches
+            if patch["reaches_crewai"] and patch["component"] in _ACCELERATING_COMPONENTS
+        }
+    )
+    status = {
+        "crewai_version": version,
+        "crewai_in_supported_range": _in_supported_range(version),
+        "supported_crewai_range": SUPPORTED_CREWAI_RANGE,
+        "enabled": _shim_enabled,
+        "patches": patches,
+        "accelerated_components": accelerated,
+    }
+    status["summary"] = _summarize(status)
+    return status
+
+
+def _summarize(status: dict) -> str:
+    version = status["crewai_version"]
+    if version is None:
+        return "fast-crewai shim: CrewAI is not installed, so nothing was patched."
+    if not status["enabled"]:
+        return "fast-crewai shim: not enabled. Import fast_crewai.shim to enable it."
+
+    patches = status["patches"]
+    applied = [p for p in patches if p["applied"]]
+    reaching = [p for p in applied if p["reaches_crewai"]]
+    parts = []
+    if status["accelerated_components"]:
+        parts.append(
+            f"fast-crewai shim on CrewAI {version}: accelerating "
+            + ", ".join(status["accelerated_components"])
+            + "."
+        )
+    else:
+        parts.append(f"fast-crewai shim on CrewAI {version}: no CrewAI code path is accelerated.")
+    if status["crewai_in_supported_range"] is False:
+        parts.append(
+            f"CrewAI {version} is outside the supported range "
+            f"{status['supported_crewai_range']}; CrewAI 1.10 removed most patch targets."
+        )
+    parts.append(
+        f"{len(applied)} of {len(patches)} patch targets exist and were replaced; "
+        f"{len(reaching)} of those reach the classes CrewAI uses."
+    )
+    if not status["accelerated_components"]:
+        parts.append(
+            "Use AcceleratedMemoryStorage, AcceleratedSQLiteWrapper or AgentMessage "
+            "directly instead. Details: fast_crewai.shim.get_shim_status()."
+        )
+    return " ".join(parts)
 
 
 def _patch_memory_components() -> tuple[int, int]:
@@ -98,7 +256,7 @@ def _patch_memory_components() -> tuple[int, int]:
         ]
 
         for module_path, class_name, new_class in memory_patches:
-            if _monkey_patch_class(module_path, class_name, new_class):
+            if _monkey_patch_class(module_path, class_name, new_class, "memory"):
                 patches_applied += 1
             else:
                 patches_failed += 1
@@ -133,7 +291,7 @@ def _patch_task_components() -> tuple[int, int]:
             ]
 
             for module_path, class_name, new_class in task_patches:
-                if _monkey_patch_class(module_path, class_name, new_class):
+                if _monkey_patch_class(module_path, class_name, new_class, "tasks"):
                     patches_applied += 1
                 else:
                     patches_failed += 1
@@ -144,7 +302,7 @@ def _patch_task_components() -> tuple[int, int]:
             ]
 
             for module_path, class_name, new_class in crew_patches:
-                if _monkey_patch_class(module_path, class_name, new_class):
+                if _monkey_patch_class(module_path, class_name, new_class, "tasks"):
                     patches_applied += 1
                 else:
                     patches_failed += 1
@@ -182,7 +340,7 @@ def _patch_database_components() -> tuple[int, int]:
         ]
 
         for module_path, class_name, new_class in database_patches:
-            if _monkey_patch_class(module_path, class_name, new_class):
+            if _monkey_patch_class(module_path, class_name, new_class, "database"):
                 patches_applied += 1
             else:
                 patches_failed += 1
@@ -218,9 +376,13 @@ def enable_acceleration(verbose: bool = False) -> bool:
         verbose: Whether to print detailed information about patching
 
     Returns:
-        bool: True if successful, False otherwise
+        bool: True if at least one patch target was replaced. That does not mean
+        CrewAI uses the replacement; see get_shim_status().
     """
+    global _shim_enabled
     try:
+        with _original_classes_lock:
+            _patch_records.clear()
         total_patches_applied = 0
         total_patches_failed = 0
 
@@ -260,16 +422,8 @@ def enable_acceleration(verbose: bool = False) -> bool:
             _logger.info("  - Total patches applied: %d", total_patches_applied)
             _logger.info("  - Total patches failed: %d", total_patches_failed)
 
-        if total_patches_applied > 0 and verbose:
-            _logger.info("Performance improvements now active:")
-            if memory_applied > 0:
-                _logger.info("  - Memory Storage: 2-5x faster")
-            if db_applied > 0:
-                _logger.info("  - Database Operations: 2-4x faster")
-            if task_applied > 0:
-                _logger.info("  - Task Execution: Acceleration hooks enabled")
-            if serialization_applied > 0:
-                _logger.info("  - Serialization: Accelerated JSON processing")
+        _shim_enabled = True
+        _report_status(verbose)
 
         return total_patches_applied > 0
 
@@ -280,6 +434,20 @@ def enable_acceleration(verbose: bool = False) -> bool:
     except Exception as e:
         _logger.warning("Failed to enable acceleration: %s", e)
         return False
+
+
+def _report_status(verbose: bool) -> None:
+    """Log the shim status, and warn once if no CrewAI code path is accelerated."""
+    global _warned_inactive
+    status = get_shim_status()
+    if status["crewai_version"] is None:
+        _logger.debug(status["summary"])
+        return
+    if verbose:
+        _logger.info(status["summary"])
+    if not status["accelerated_components"] and not _warned_inactive:
+        _warned_inactive = True
+        warnings.warn(status["summary"], FastCrewAIShimWarning, stacklevel=3)
 
 
 def disable_acceleration() -> bool:
@@ -306,6 +474,11 @@ def disable_acceleration() -> bool:
                 _logger.debug(f"Could not restore {full_path}: {e}")
             except Exception as e:
                 _logger.warning(f"Unexpected error restoring {full_path}: {e}")
+
+        global _shim_enabled
+        with _original_classes_lock:
+            _patch_records.clear()
+        _shim_enabled = False
 
         _logger.info("Restored %d original classes", restored)
         return True

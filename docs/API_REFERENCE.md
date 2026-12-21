@@ -332,6 +332,11 @@ Tool classes (`BaseTool`, `CrewStructuredTool`) are not patched. Earlier version
 the replacement only called CrewAI's own methods ([#38](https://github.com/neul-labs/fast-crewai/issues/38)).
 Use `AcceleratedToolExecutor` directly for result caching and argument validation.
 
+`fast_crewai.shim.get_shim_status()` reports, for the installed CrewAI version, which of these
+targets exist, which were replaced, and which CrewAI modules still use the original class. On
+CrewAI 1.9.3 and 1.15.54 no replacement reaches CrewAI, so nothing is accelerated and importing
+the shim warns once with `FastCrewAIShimWarning` ([#2](https://github.com/neul-labs/fast-crewai/issues/2)).
+
 ---
 
 ## Environment Variables
