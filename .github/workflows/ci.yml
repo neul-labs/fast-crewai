@@ -12,7 +12,7 @@ env:
 
 jobs:
   test:
-    name: Test on ${{ matrix.os }} - Python ${{ matrix.python-version }}
+    name: Test on ${{ matrix.os }} - Python ${{ matrix.python-version }}${{ matrix.crewai != 'locked' && format(' - CrewAI {0}', matrix.crewai) || '' }}
     runs-on: ${{ matrix.os }}
 
     strategy:
@@ -22,6 +22,16 @@ jobs:
         # cancelled, so macOS runs on pushes and manual runs only.
         os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]') }}
         python-version: ['3.11', '3.12', '3.13']
+        # 'locked' uses the CrewAI version from the supported range in pyproject.toml.
+        crewai: ['locked']
+        include:
+          # Latest CrewAI release on PyPI, outside the supported range (<1.10).
+          # Checks that fast-crewai still imports and its tests pass there, and
+          # records what the shim does (see get_shim_status, issues #2 and #4).
+          # Bump this when CrewAI releases.
+          - os: ubuntu-latest
+            python-version: '3.12'
+            crewai: '1.15.54'
 
     steps:
     - uses: actions/checkout@v6
@@ -58,7 +68,21 @@ jobs:
       run: uv run maturin develop
       continue-on-error: true
 
+    - name: Install latest CrewAI
+      if: matrix.crewai != 'locked'
+      # After the build: maturin develop reinstalls the locked CrewAI.
+      run: uv pip install "crewai==${{ matrix.crewai }}"
+
+    - name: Run tests against latest CrewAI
+      if: matrix.crewai != 'locked'
+      # --no-sync keeps uv from going back to the locked CrewAI.
+      run: |
+        uv run --no-sync python -c "import crewai; print('CrewAI', crewai.__version__)"
+        uv run --no-sync fast-crewai status --verbose
+        uv run --no-sync pytest --run-slow --run-integration -v --tb=short
+
     - name: Run fast tests
+      if: matrix.crewai == 'locked'
       run: uv run pytest -m "not slow and not integration and not performance" -v --tb=short
 
     - name: Run all tests with coverage
