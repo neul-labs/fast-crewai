@@ -101,7 +101,7 @@ See the [supported-versions policy](https://github.com/neul-labs/fast-crewai/blo
 
 ## Maintainers & Support
 
-- **Author**: Dipankar Sarkar (<me@dipankar.name>)
+- **Author**: Dipankar Sarkar
 - **Organization**: [Neul Labs](https://github.com/neul-labs)
 - **Issues**: [github.com/neul-labs/fast-crewai/issues](https://github.com/neul-labs/fast-crewai/issues)
 - **Discussions**: [github.com/neul-labs/fast-crewai/discussions](https://github.com/neul-labs/fast-crewai/discussions)

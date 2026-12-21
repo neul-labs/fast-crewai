@@ -52,6 +52,12 @@ Smaller, well-described PRs are merged faster than large multi-purpose ones.
 - Platform-specific bug reports
 - Real-world usage notes
 
+## Releasing
+
+Maintainers only. Move the `Unreleased` entries in `CHANGELOG.md` under a new `## [X.Y.Z] - YYYY-MM-DD` heading, bump the version in `Cargo.toml`, and merge that to `main`.
+Then tag the merge commit `vX.Y.Z` and push the tag (`git tag vX.Y.Z && git push origin vX.Y.Z`).
+The publish workflow builds the wheels, publishes to PyPI, and creates the GitHub Release with that `CHANGELOG.md` section as its notes. If the section is missing, the release step fails after PyPI publishing; add the section and re-run the `Create GitHub Release` job.
+
 ## Code of conduct
 
 - Be respectful and constructive.
@@ -68,7 +74,7 @@ Open an issue tagged `question` if you're unsure about:
 - Architecture or design decisions
 - Whether a feature is planned
 
-Reaching the maintainer privately: **me@dipankar.name**.
+For security matters, report privately through [Report a vulnerability](https://github.com/neul-labs/fast-crewai/security/advisories/new). For everything else, open an issue or start a discussion.
 
 ## Finding work and getting help
 

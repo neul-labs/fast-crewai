@@ -18,5 +18,5 @@ Welcome to the Fast-CrewAI documentation.
 
 ## Maintainers
 
-- **Author**: Dipankar Sarkar (<me@dipankar.name>)
+- **Author**: Dipankar Sarkar
 - **Organization**: Neul Labs

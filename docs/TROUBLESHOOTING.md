@@ -333,7 +333,6 @@ pip list | grep crew
 
 - **GitHub Issues**: [Report bugs and request features](https://github.com/neul-labs/fast-crewai/issues)
 - **GitHub Discussions**: [Ask questions and share solutions](https://github.com/neul-labs/fast-crewai/discussions)
-- **Email**: [me@dipankar.name](mailto:me@dipankar.name) (Dipankar Sarkar, Neul Labs)
 
 ## Best Practices
 
