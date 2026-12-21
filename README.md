@@ -37,7 +37,7 @@ That's it! On CrewAI releases before 1.10 (tested with 1.7.2), the shim swaps in
 | Component | Performance Boost | What This Means |
 |-----------|-------------------|-----------------|
 | **Serialization** | 🚀 **serde JSON** | `AgentMessage` serialization in Rust (use directly; not patched into CrewAI) |
-| **Tool Execution** | 🔧 **In progress** | Result caching and JSON validation; Rust execution path not wired in yet ([#2](https://github.com/neul-labs/fast-crewai/issues/2)) |
+| **Tool Execution** | 🔧 **Use directly** | `AcceleratedToolExecutor` result caching and JSON validation; CrewAI's tool classes are not patched ([#38](https://github.com/neul-labs/fast-crewai/issues/38)) |
 | **Database Search** | 🚀 **FTS5 + BM25** | Full-text search with BM25 relevance ranking |
 | **Memory Storage** | ✅ **TF-IDF search** | Semantic search using cosine similarity |
 | **Task Execution** | ✅ **Dependency tracking** | Topological sort and parallel scheduling |
@@ -56,7 +56,7 @@ from crewai import Agent, Task, Crew  # This automatically gets accelerated!
 import fast_crewai.shim  # Activates acceleration for supported CrewAI components
 ```
 
-The acceleration happens automatically through **dynamic inheritance** - your tools, tasks, and other components get wrapped with performance improvements while keeping 100% API compatibility.
+The shim swaps CrewAI's memory and storage classes for Rust-backed ones (CrewAI before 1.10) and wraps `Task` and `Crew` through **dynamic inheritance**. It does not patch CrewAI's tool classes ([#38](https://github.com/neul-labs/fast-crewai/issues/38)).
 
 ## 📦 Installation
 
@@ -108,7 +108,6 @@ The `test-comparison` command runs complete CrewAI workflows that engage all acc
 
 - **Memory acceleration**: Through CrewAI's memory systems (RAG storage, short/long-term memory)
 - **Database acceleration**: Through SQLite operations for memory persistence
-- **Tool execution**: Through any tools used in the workflow (hooks enabled)
 - **Task execution**: Through CrewAI's task processing system (hooks enabled)
 
 For example, a basic-workflow comparison from November 2025 (3 iterations, on a CrewAI release before the 1.10 memory rewrite) showed a 13% improvement:
@@ -140,7 +139,7 @@ export FAST_CREWAI_ACCELERATION=0
 
 # Control specific components
 export FAST_CREWAI_MEMORY=true    # Memory acceleration
-export FAST_CREWAI_TOOLS=false    # Tool acceleration
+export FAST_CREWAI_TOOLS=false    # AcceleratedToolExecutor Rust path
 export FAST_CREWAI_DATABASE=true  # Database acceleration
 ```
 

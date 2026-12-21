@@ -115,7 +115,7 @@ db_wrapper = AcceleratedSQLiteWrapper(
 
 ## Tool Configuration
 
-Tool acceleration adds execution hooks:
+The shim does not patch CrewAI's tool classes. Use `AcceleratedToolExecutor` directly:
 
 ```python
 from fast_crewai.tools import AcceleratedToolExecutor
@@ -160,7 +160,7 @@ Choose components based on your workload:
 
 - **Memory heavy**: Enable `FAST_CREWAI_MEMORY=true`
 - **Database heavy**: Enable `FAST_CREWAI_DATABASE=true`
-- **Tool intensive**: Enable `FAST_CREWAI_TOOLS=true` (hooks available)
+- **Tool intensive**: Use `AcceleratedToolExecutor` directly (`FAST_CREWAI_TOOLS` picks its Rust or Python path)
 - **Task intensive**: Enable `FAST_CREWAI_TASKS=true` (hooks available)
 
 ### Performance Monitoring

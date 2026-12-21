@@ -27,7 +27,18 @@ See the [supported-versions policy](SUPPORT.md) for the meaning of releases befo
 - Clarify the README's CrewAI compatibility and performance claims.
 - Run macOS test jobs on pushes and manual workflow dispatches rather than pull requests.
 
+### Deprecated
+
+- `fast_crewai.tools.AcceleratedBaseTool` and `AcceleratedStructuredTool` now emit a
+  `DeprecationWarning`. They only call CrewAI's own methods and will be removed in a
+  future minor release ([#38](https://github.com/neul-labs/fast-crewai/issues/38)).
+
 ### Fixed
+
+- Stop patching CrewAI's `BaseTool` and `CrewStructuredTool` from the shim. The patch
+  replaced `crewai.tools.base_tool.BaseTool`, which `from crewai.tools import BaseTool`
+  never saw, and the replacement added no acceleration
+  ([#38](https://github.com/neul-labs/fast-crewai/issues/38)).
 
 - Treat SQL `LIKE` wildcards literally in Python memory search ([#13](https://github.com/neul-labs/fast-crewai/pull/13)).
 - Return memory IDs as integers on the Rust path as well as the Python path ([#15](https://github.com/neul-labs/fast-crewai/pull/15)).

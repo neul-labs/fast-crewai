@@ -340,3 +340,44 @@ class TestShimPerformance:
 
 if __name__ == "__main__":
     pytest.main([__file__])
+
+
+class TestToolClassesNotPatched:
+    """The shim leaves CrewAI's tool classes alone (#38)."""
+
+    def test_base_tool_names_stay_identical(self):
+        """Both import paths for BaseTool give CrewAI's own class."""
+        tools_pkg = pytest.importorskip("crewai.tools")
+        base_tool_module = pytest.importorskip("crewai.tools.base_tool")
+        structured_module = pytest.importorskip("crewai.tools.structured_tool")
+        original_base = base_tool_module.BaseTool
+        original_structured = structured_module.CrewStructuredTool
+
+        from fast_crewai.shim import _original_classes, enable_acceleration
+
+        enable_acceleration()
+
+        assert tools_pkg.BaseTool is base_tool_module.BaseTool
+        assert base_tool_module.BaseTool is original_base
+        assert structured_module.CrewStructuredTool is original_structured
+        assert "crewai.tools.base_tool.BaseTool" not in _original_classes
+        assert "crewai.tools.structured_tool.CrewStructuredTool" not in _original_classes
+
+    def test_passthrough_tool_classes_are_deprecated(self):
+        """AcceleratedBaseTool warns that it is a deprecated passthrough."""
+        pytest.importorskip("crewai.tools.base_tool")
+        from fast_crewai.tools import AcceleratedBaseTool
+
+        if AcceleratedBaseTool is None:
+            pytest.skip("AcceleratedBaseTool could not be created")
+
+        class _EchoTool(AcceleratedBaseTool):
+            name: str = "echo"
+            description: str = "Return the input text."
+
+            def _run(self, text: str) -> str:
+                return text
+
+        with pytest.warns(DeprecationWarning, match="AcceleratedBaseTool is deprecated"):
+            tool = _EchoTool()
+        assert tool.run(text="hi") == "hi"

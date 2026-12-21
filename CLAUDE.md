@@ -101,10 +101,8 @@ Each component has both Rust and Python implementations with automatic fallback:
 'crewai.memory.storage.kickoff_task_outputs_storage' → AcceleratedSQLiteWrapper
 # Features: FTS5 full-text search (11x faster), BM25 ranking, r2d2 connection pooling
 
-# Tool execution - ✅ FULLY IMPLEMENTED (17x faster with caching)
-'crewai.tools.base_tool.BaseTool' → AcceleratedBaseTool (inherits from BaseTool)
-'crewai.tools.structured_tool.CrewStructuredTool' → AcceleratedStructuredTool
-# Features: Result caching with TTL, serde JSON validation, execution statistics
+# Tool execution - NOT patched (#38). AcceleratedBaseTool/AcceleratedStructuredTool are
+# deprecated passthroughs. AcceleratedToolExecutor is used directly.
 
 # Task execution - ✅ FULLY IMPLEMENTED (dependency tracking)
 'crewai.task.Task' → AcceleratedTask (inherits from Task)
@@ -120,29 +118,29 @@ Each component has both Rust and Python implementations with automatic fallback:
 
 ### Dynamic Inheritance Pattern
 
-Tool and Task acceleration uses a dynamic inheritance pattern to maintain full API compatibility:
+Task and Crew patching uses a dynamic inheritance pattern to maintain full API compatibility:
 
 ```python
-def create_accelerated_base_tool():
+def create_accelerated_task():
     """Create accelerated version at runtime by importing and inheriting."""
     try:
-        from crewai.tools.base_tool import BaseTool as _OriginalBaseTool
+        from crewai.task import Task as _OriginalTask
 
-        class AcceleratedBaseTool(_OriginalBaseTool):
+        class AcceleratedTask(_OriginalTask):
             def __init__(self, *args, **kwargs):
                 super().__init__(*args, **kwargs)
                 self._acceleration_enabled = True
 
-            def _run(self, *args, **kwargs):
+            def execute_sync(self, *args, **kwargs):
                 # Add acceleration logic here
-                return super()._run(*args, **kwargs)
+                return super().execute_sync(*args, **kwargs)
 
-        return AcceleratedBaseTool
+        return AcceleratedTask
     except ImportError:
         return None  # CrewAI not installed
 
 # Create at module import time
-AcceleratedBaseTool = create_accelerated_base_tool()
+AcceleratedTask = create_accelerated_task()
 ```
 
 **Benefits:**
@@ -154,12 +152,12 @@ AcceleratedBaseTool = create_accelerated_base_tool()
 
 **Usage in Shim:**
 ```python
-def _patch_tool_components():
-    from fast_crewai.tools import AcceleratedBaseTool
+def _patch_task_components():
+    from fast_crewai.tasks import AcceleratedTask
 
     # Only patch if successfully created
-    if AcceleratedBaseTool is not None:
-        _monkey_patch_class('crewai.tools.base_tool', 'BaseTool', AcceleratedBaseTool)
+    if AcceleratedTask is not None:
+        _monkey_patch_class('crewai.task', 'Task', AcceleratedTask)
 ```
 
 ### Adding New Rust Components

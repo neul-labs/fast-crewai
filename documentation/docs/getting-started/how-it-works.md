@@ -47,30 +47,32 @@ def _monkey_patch_class(module_path: str, class_name: str, new_class: Any) -> bo
 | `LongTermMemory` | `AcceleratedMemoryStorage` |
 | `EntityMemory` | `AcceleratedMemoryStorage` |
 | `LTMSQLiteStorage` | `AcceleratedSQLiteWrapper` |
-| `BaseTool` | `AcceleratedBaseTool` |
 | `Task` | `AcceleratedTask` |
 | `Crew` | `AcceleratedCrew` |
+
+CrewAI's tool classes are not replaced. `AcceleratedToolExecutor` can be used directly for
+result caching and argument validation ([#38](https://github.com/neul-labs/fast-crewai/issues/38)).
 
 ## Dynamic Inheritance Pattern
 
 Fast-CrewAI uses dynamic inheritance to maintain full API compatibility. Accelerated classes inherit from the original CrewAI classes:
 
 ```python
-def create_accelerated_base_tool():
+def create_accelerated_task():
     """Create accelerated version at runtime by importing and inheriting."""
     try:
-        from crewai.tools.base_tool import BaseTool as _OriginalBaseTool
+        from crewai.task import Task as _OriginalTask
 
-        class AcceleratedBaseTool(_OriginalBaseTool):
+        class AcceleratedTask(_OriginalTask):
             def __init__(self, *args, **kwargs):
                 super().__init__(*args, **kwargs)
                 self._acceleration_enabled = True
 
-            def _run(self, *args, **kwargs):
+            def execute_sync(self, *args, **kwargs):
                 # Add acceleration logic here
-                return super()._run(*args, **kwargs)
+                return super().execute_sync(*args, **kwargs)
 
-        return AcceleratedBaseTool
+        return AcceleratedTask
     except ImportError:
         return None  # CrewAI not installed
 ```

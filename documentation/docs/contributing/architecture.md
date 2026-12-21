@@ -88,24 +88,24 @@ impl RustMemoryStorage {
 
 ### 3. Dynamic Inheritance Pattern
 
-Tool and Task acceleration uses dynamic inheritance:
+Task and Crew patching uses dynamic inheritance:
 
 ```python
-def create_accelerated_base_tool():
+def create_accelerated_task():
     """Create accelerated version at runtime."""
     try:
-        from crewai.tools.base_tool import BaseTool as _OriginalBaseTool
+        from crewai.task import Task as _OriginalTask
 
-        class AcceleratedBaseTool(_OriginalBaseTool):
+        class AcceleratedTask(_OriginalTask):
             def __init__(self, *args, **kwargs):
                 super().__init__(*args, **kwargs)
                 self._acceleration_enabled = True
 
-            def _run(self, *args, **kwargs):
+            def execute_sync(self, *args, **kwargs):
                 # Add acceleration logic
-                return super()._run(*args, **kwargs)
+                return super().execute_sync(*args, **kwargs)
 
-        return AcceleratedBaseTool
+        return AcceleratedTask
     except ImportError:
         return None
 ```

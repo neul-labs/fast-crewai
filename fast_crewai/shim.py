@@ -113,56 +113,6 @@ def _patch_memory_components() -> tuple[int, int]:
     return patches_applied, patches_failed
 
 
-def _patch_tool_components() -> tuple[int, int]:
-    """
-    Patch tool-related components with dynamically inherited accelerated classes.
-
-    Uses dynamic inheritance to create accelerated versions that properly inherit
-    from CrewAI's BaseTool and CrewStructuredTool classes.
-    """
-    patches_applied = 0
-    patches_failed = 0
-
-    try:
-        from fast_crewai.tools import AcceleratedBaseTool, AcceleratedStructuredTool
-
-        # Only patch if the accelerated classes were successfully created
-        if AcceleratedBaseTool is not None:
-            tool_patches = [
-                ("crewai.tools.base_tool", "BaseTool", AcceleratedBaseTool),
-            ]
-
-            for module_path, class_name, new_class in tool_patches:
-                if _monkey_patch_class(module_path, class_name, new_class):
-                    patches_applied += 1
-                else:
-                    patches_failed += 1
-
-        if AcceleratedStructuredTool is not None:
-            structured_patches = [
-                (
-                    "crewai.tools.structured_tool",
-                    "CrewStructuredTool",
-                    AcceleratedStructuredTool,
-                ),
-            ]
-
-            for module_path, class_name, new_class in structured_patches:
-                if _monkey_patch_class(module_path, class_name, new_class):
-                    patches_applied += 1
-                else:
-                    patches_failed += 1
-
-    except ImportError:
-        # CrewAI not installed, skip patching
-        pass
-    except Exception as e:
-        _logger.warning(f"Tool component patching failed: {e}")
-        patches_failed += 1
-
-    return patches_applied, patches_failed
-
-
 def _patch_task_components() -> tuple[int, int]:
     """
     Patch task-related components with dynamically inherited accelerated classes.
@@ -282,10 +232,9 @@ def enable_acceleration(verbose: bool = False) -> bool:
         total_patches_applied += memory_applied
         total_patches_failed += memory_failed
 
-        tool_applied, tool_failed = _patch_tool_components()
-        total_patches_applied += tool_applied
-        total_patches_failed += tool_failed
-
+        # Tools are deliberately not patched. The old tool patch replaced
+        # crewai.tools.base_tool.BaseTool, which `from crewai.tools import
+        # BaseTool` never sees, and its methods only called CrewAI's own (#38).
         task_applied, task_failed = _patch_task_components()
         total_patches_applied += task_applied
         total_patches_failed += task_failed
@@ -303,7 +252,6 @@ def enable_acceleration(verbose: bool = False) -> bool:
             _logger.info(
                 "  - Memory patches applied: %d, failed: %d", memory_applied, memory_failed
             )
-            _logger.info("  - Tool patches applied: %d, failed: %d", tool_applied, tool_failed)
             _logger.info("  - Task patches applied: %d, failed: %d", task_applied, task_failed)
             _logger.info("  - Database patches applied: %d, failed: %d", db_applied, db_failed)
             _logger.info(
@@ -318,8 +266,6 @@ def enable_acceleration(verbose: bool = False) -> bool:
                 _logger.info("  - Memory Storage: 2-5x faster")
             if db_applied > 0:
                 _logger.info("  - Database Operations: 2-4x faster")
-            if tool_applied > 0:
-                _logger.info("  - Tool Execution: Acceleration hooks enabled")
             if task_applied > 0:
                 _logger.info("  - Task Execution: Acceleration hooks enabled")
             if serialization_applied > 0:

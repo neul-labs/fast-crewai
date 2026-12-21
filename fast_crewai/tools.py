@@ -1,8 +1,11 @@
 """
-High-performance tool execution engine using Rust backend.
+Tool execution helpers backed by the Rust extension.
 
-This module provides accelerated tool execution by wrapping CrewAI's BaseTool
-with performance optimizations while maintaining full API compatibility.
+``AcceleratedToolExecutor`` provides result caching and argument validation and
+can be used directly. The shim does not patch CrewAI's tool classes.
+
+``AcceleratedBaseTool`` and ``AcceleratedStructuredTool`` are deprecated: they
+only call CrewAI's own methods and add no acceleration (see #38).
 """
 
 import functools
@@ -11,6 +14,7 @@ import logging
 import os
 import threading
 import time
+import warnings
 from typing import Any, Callable, Optional
 
 from ._constants import HAS_ACCELERATION_IMPLEMENTATION
@@ -66,6 +70,13 @@ def accelerate_tool_execution(func: Callable) -> Callable:
     return wrapper
 
 
+_PASSTHROUGH_DEPRECATION = (
+    "{name} is deprecated and will be removed in a future minor release. It only "
+    "calls CrewAI's own methods and adds no acceleration; subclass CrewAI's class "
+    "directly instead."
+)
+
+
 def create_accelerated_base_tool():
     """
     Dynamically create an accelerated version of CrewAI's BaseTool.
@@ -79,15 +90,19 @@ def create_accelerated_base_tool():
 
         class AcceleratedBaseTool(_OriginalBaseTool):
             """
-            Accelerated version of CrewAI's BaseTool.
+            Deprecated passthrough subclass of CrewAI's BaseTool.
 
-            This class inherits from BaseTool and overrides performance-critical
-            methods with Rust-accelerated versions while maintaining full API
-            compatibility.
+            Its methods call BaseTool's own methods unchanged. The shim no
+            longer installs it. Subclass ``crewai.tools.BaseTool`` instead.
             """
 
             def __init__(self, *args, **kwargs):
-                """Initialize with acceleration support."""
+                """Initialize (deprecated passthrough)."""
+                warnings.warn(
+                    _PASSTHROUGH_DEPRECATION.format(name="AcceleratedBaseTool"),
+                    DeprecationWarning,
+                    stacklevel=2,
+                )
                 super().__init__(*args, **kwargs)
                 self._acceleration_enabled = os.getenv("FAST_CREWAI_TOOLS", "auto").lower() in (
                     "true",
@@ -151,14 +166,19 @@ def create_accelerated_structured_tool():
 
         class AcceleratedStructuredTool(_OriginalStructuredTool):
             """
-            Accelerated version of CrewAI's CrewStructuredTool.
+            Deprecated passthrough subclass of CrewAI's CrewStructuredTool.
 
-            This class inherits from CrewStructuredTool and overrides performance-critical
-            methods with Rust-accelerated versions while maintaining full API compatibility.
+            Its methods call CrewStructuredTool's own methods unchanged. The shim
+            no longer installs it.
             """
 
             def __init__(self, *args, **kwargs):
-                """Initialize with acceleration support."""
+                """Initialize (deprecated passthrough)."""
+                warnings.warn(
+                    _PASSTHROUGH_DEPRECATION.format(name="AcceleratedStructuredTool"),
+                    DeprecationWarning,
+                    stacklevel=2,
+                )
                 super().__init__(*args, **kwargs)
                 self._acceleration_enabled = os.getenv("FAST_CREWAI_TOOLS", "auto").lower() in (
                     "true",
@@ -197,7 +217,6 @@ class AcceleratedToolExecutor:
 
     This class provides a standalone tool executor with stack safety,
     JSON validation, result caching, and performance improvements.
-    Note: For tool acceleration within CrewAI, use AcceleratedBaseTool instead.
 
     Features:
     - Fast JSON argument validation using serde

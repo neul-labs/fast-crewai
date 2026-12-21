@@ -324,10 +324,13 @@ When you `import fast_crewai.shim`, these CrewAI classes are automatically repla
 | `EntityMemory` | `crewai.memory.entity` | `AcceleratedMemoryStorage` |
 | `LTMSQLiteStorage` | `crewai.memory.storage.ltm_sqlite_storage` | `AcceleratedSQLiteWrapper` |
 | `KickoffTaskOutputsSQLiteStorage` | `crewai.memory.storage` | `AcceleratedSQLiteWrapper` |
-| `BaseTool` | `crewai.tools.base_tool` | `AcceleratedBaseTool` |
-| `CrewStructuredTool` | `crewai.tools.structured_tool` | `AcceleratedStructuredTool` |
 | `Task` | `crewai.task` | `AcceleratedTask` |
 | `Crew` | `crewai.crew` | `AcceleratedCrew` |
+
+Tool classes (`BaseTool`, `CrewStructuredTool`) are not patched. Earlier versions replaced
+`crewai.tools.base_tool.BaseTool`, which `from crewai.tools import BaseTool` never picked up, and
+the replacement only called CrewAI's own methods ([#38](https://github.com/neul-labs/fast-crewai/issues/38)).
+Use `AcceleratedToolExecutor` directly for result caching and argument validation.
 
 ---
 
@@ -342,7 +345,7 @@ export FAST_CREWAI_ACCELERATION=0    # Disable all acceleration
 
 # Per-component control
 export FAST_CREWAI_MEMORY=true       # Memory acceleration
-export FAST_CREWAI_TOOLS=true        # Tool acceleration
+export FAST_CREWAI_TOOLS=true        # AcceleratedToolExecutor Rust path
 export FAST_CREWAI_TASKS=true        # Task acceleration
 export FAST_CREWAI_SERIALIZATION=true  # Serialization acceleration
 export FAST_CREWAI_DATABASE=true     # Database acceleration
