@@ -30,6 +30,7 @@ maintainers = [
 keywords = ["crewai", "acceleration", "performance", "ai", "agents", "optimization"]
 dependencies = [
     "crewai>=1.15.53,<1.16.0",
+    "packaging>=21.0",
 ]
 
 [project.optional-dependencies]
