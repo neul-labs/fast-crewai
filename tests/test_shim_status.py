@@ -93,6 +93,31 @@ class TestReachesCrewai:
         assert isolated_shim._original_classes["crewai.zz_fake_defining.Thing"] is original
 
 
+class TestMissingClass:
+    """A module that exists but no longer has the class (#69)."""
+
+    def test_missing_class_is_not_patched(self, isolated_shim, fake_modules):
+        defining, user, original, replacement = fake_modules
+
+        assert not isolated_shim._monkey_patch_class(defining.__name__, "Renamed", replacement)
+
+        assert not hasattr(defining, "Renamed")
+        assert isolated_shim._original_classes == {}
+        patch = _patch_for(isolated_shim.get_shim_status(), "crewai.zz_fake_defining.Renamed")
+        assert patch["applied"] is False
+        assert patch["reaches_crewai"] is False
+
+    def test_disabling_leaves_no_replacement_behind(self, isolated_shim, fake_modules):
+        defining, user, original, replacement = fake_modules
+        before = dict(vars(defining))
+
+        isolated_shim._monkey_patch_class(defining.__name__, "Thing", replacement)
+        isolated_shim._monkey_patch_class(defining.__name__, "Renamed", replacement)
+        isolated_shim.disable_acceleration()
+
+        assert vars(defining) == before
+
+
 class TestVersionRange:
     @pytest.mark.parametrize(
         "version, expected",

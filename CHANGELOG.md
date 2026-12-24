@@ -62,6 +62,9 @@ See the [supported-versions policy](SUPPORT.md) for the meaning of releases befo
   in `get_execution_order()` ([#22](https://github.com/neul-labs/fast-crewai/pull/22)).
 - Match whole tokens for simple-word queries in Python memory search, aligning
   it with the Rust FTS5 path ([#28](https://github.com/neul-labs/fast-crewai/pull/28)).
+- Stop the shim from adding its class to a CrewAI module that no longer defines the target
+  class. `get_shim_status()` now reports such a patch as not applied
+  ([#69](https://github.com/neul-labs/fast-crewai/issues/69)).
 - Fold diacritics in simple-word Python memory searches to match FTS5
   `unicode61` behavior ([#29](https://github.com/neul-labs/fast-crewai/pull/29)).
 - Restrict CrewAI to `>=0.5.0,<1.10.0` so installation does not select a release

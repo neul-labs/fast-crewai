@@ -75,13 +75,17 @@ def _monkey_patch_class(
         else:
             module = importlib.import_module(module_path)
 
+        if not hasattr(module, class_name):
+            _logger.debug(f"Class {class_name} not found in {module_path}")
+            _record_patch(component, target, False)
+            return False
+
         # Save the original class. A repeated call finds new_class already in
         # place and must not overwrite the saved original with it.
-        if hasattr(module, class_name):
-            original_class = getattr(module, class_name)
-            with _original_classes_lock:
-                if original_class is not new_class or target not in _original_classes:
-                    _original_classes[target] = original_class
+        original_class = getattr(module, class_name)
+        with _original_classes_lock:
+            if original_class is not new_class or target not in _original_classes:
+                _original_classes[target] = original_class
 
         # Replace the class
         setattr(module, class_name, new_class)
@@ -90,8 +94,6 @@ def _monkey_patch_class(
 
     except ImportError as e:
         _logger.debug(f"Could not import module {module_path}: {e}")
-    except AttributeError as e:
-        _logger.debug(f"Class {class_name} not found in {module_path}: {e}")
     except Exception as e:
         _logger.warning(f"Unexpected error patching {module_path}.{class_name}: {e}")
     _record_patch(component, target, False)
