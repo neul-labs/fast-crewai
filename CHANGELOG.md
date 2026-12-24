@@ -55,6 +55,10 @@ See the [supported-versions policy](SUPPORT.md) for the meaning of releases befo
 
 - Treat SQL `LIKE` wildcards literally in Python memory search ([#13](https://github.com/neul-labs/fast-crewai/pull/13)).
 - Return memory IDs as integers on the Rust path as well as the Python path ([#15](https://github.com/neul-labs/fast-crewai/pull/15)).
+- Keep `AcceleratedSQLiteWrapper` on the Rust path after a failed statement. SQL errors
+  are now raised as the extension reports them instead of being retried in Python, and
+  parameters the extension does not support use Python for that call only
+  ([#60](https://github.com/neul-labs/fast-crewai/issues/60)).
 - Quote search terms before passing them to FTS5 `MATCH`, so punctuation and
   operator-like words do not cause syntax errors or change query meaning
   ([#16](https://github.com/neul-labs/fast-crewai/pull/16)).

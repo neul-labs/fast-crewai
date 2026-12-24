@@ -30,6 +30,14 @@ class AcceleratedSQLiteWrapper:
 |----------|------|-------------|
 | `implementation` | `str` | Returns `"rust"` or `"python"` |
 
+### Fallback to Python
+
+When a call fails in the Rust implementation, every method follows the same rule:
+
+- A SQL error, such as a syntax error or a missing table, is raised. It is not retried in Python.
+- Input that only Python supports, such as parameters that are not strings, runs in Python for that call. Later calls use Rust again.
+- If the Rust connection pool can no longer be used, the wrapper switches to Python for all later calls.
+
 ## Methods
 
 ### save_memory

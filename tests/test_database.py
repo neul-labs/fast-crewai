@@ -172,3 +172,117 @@ def test_fts_search_single_word_matches_all_rows_with_it(tmp_path):
         "Deploy the billing service",
     ]
     assert all(row["rank"] != 0.0 for row in results)
+
+
+# A failed native call must not turn the native path off for later calls (#60).
+class _FailingWrapper:
+    """Stands in for the native wrapper; every call raises the same error."""
+
+    def __init__(self, error):
+        self._error = error
+
+    def _fail(self, *args):
+        raise self._error
+
+    execute_query = execute_update = execute_batch = _fail
+    insert_memory = search_memories = get_all_memories = _fail
+
+
+_CALLS = [
+    pytest.param(lambda db: db.execute_query("SELECT 1 AS one"), id="query"),
+    pytest.param(lambda db: db.execute_update("DELETE FROM long_term_memories"), id="update"),
+    pytest.param(
+        lambda db: db.execute_batch([("DELETE FROM long_term_memories", None)]), id="batch"
+    ),
+    pytest.param(lambda db: db.save_memory("Deploy", {}, "2026-01-02T00:00:00", 1.0), id="save"),
+    pytest.param(lambda db: db.search_memories_fts("billing"), id="search"),
+    pytest.param(lambda db: db.get_all_memories(), id="get-all"),
+]
+
+
+def _db_with_failing_wrapper(tmp_path, error):
+    db = AcceleratedSQLiteWrapper(str(tmp_path / "fallback.db"), use_rust=False)
+    db._wrapper = _FailingWrapper(error)
+    db._use_rust = True
+    return db
+
+
+@pytest.mark.parametrize("call", _CALLS)
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Failed to execute update: near NOT: syntax error",
+        "Failed to prepare query: no such table: missing",
+        "Failed to insert memory: database is locked",
+    ],
+    ids=["execute", "prepare", "insert"],
+)
+def test_sql_error_is_raised_and_native_path_stays_on(tmp_path, call, message):
+    db = _db_with_failing_wrapper(tmp_path, RuntimeError(message))
+
+    with pytest.raises(RuntimeError) as excinfo:
+        call(db)
+
+    assert str(excinfo.value) == message
+    assert db._use_rust is True
+
+
+@pytest.mark.parametrize("call", _CALLS)
+@pytest.mark.parametrize(
+    "error",
+    [
+        TypeError("'int' object cannot be converted to 'PyString'"),
+        ValueError("search query has no terms"),
+        RuntimeError("Failed to execute query: Invalid parameter name: id"),
+        RuntimeError(
+            "Failed to execute update: Execute returned results - did you mean to call query?"
+        ),
+        RuntimeError("Failed to read row: Invalid column type Null at index: 2"),
+    ],
+    ids=["type", "value", "parameter-name", "returned-rows", "null-column"],
+)
+def test_unsupported_input_falls_back_for_one_call(tmp_path, call, error):
+    db = _db_with_failing_wrapper(tmp_path, error)
+
+    call(db)
+
+    assert db._use_rust is True
+
+
+@pytest.mark.parametrize("call", _CALLS)
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Failed to acquire pool lock: poisoned lock",
+        "Failed to get connection: timed out waiting for connection",
+    ],
+    ids=["lock", "connection"],
+)
+def test_unusable_backend_switches_to_python(tmp_path, call, message):
+    db = _db_with_failing_wrapper(tmp_path, RuntimeError(message))
+
+    call(db)
+
+    assert db._use_rust is False
+
+
+@pytest.mark.parametrize("use_rust", _BACKENDS)
+def test_bad_statement_raises_and_keeps_the_backend(tmp_path, use_rust):
+    db = AcceleratedSQLiteWrapper(str(tmp_path / "errors.db"), use_rust=use_rust)
+
+    with pytest.raises(Exception, match="syntax error"):
+        db.execute_update("NOT SQL")
+
+    assert db._use_rust is use_rust
+
+
+@pytest.mark.parametrize("use_rust", _BACKENDS)
+@pytest.mark.parametrize("params", [{"id": 1}, {"id": "1"}], ids=["int", "str"])
+def test_named_parameters_work_and_keep_the_backend(tmp_path, use_rust, params):
+    db = AcceleratedSQLiteWrapper(str(tmp_path / "params.db"), use_rust=use_rust)
+    db.save_memory("Deploy the billing service", {}, "2026-01-01T00:00:00", 1.0)
+
+    assert db.execute_query("SELECT id FROM long_term_memories WHERE id = :id", params)
+    assert db.execute_update("DELETE FROM long_term_memories WHERE id = :id", params) == 1
+
+    assert db._use_rust is use_rust

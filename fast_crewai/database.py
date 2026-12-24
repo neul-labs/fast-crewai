@@ -24,6 +24,20 @@ DEFAULT_POOL_SIZE = 5
 DEFAULT_QUERY_LIMIT = 1000
 MAX_QUERY_LIMIT = 10000
 
+# RuntimeErrors from the Rust extension that report a problem with the SQL itself.
+_RUST_SQL_ERRORS = (
+    "Failed to execute",
+    "Failed to prepare",
+    "Failed to insert",
+    "Failed to commit",
+)
+# Statements that Python's sqlite3 accepts and the Rust extension rejects: named
+# parameters passed without their prefix ({"id": "1"} for ":id"), and statements
+# run by execute_update() that return rows, such as a PRAGMA.
+_RUST_UNSUPPORTED_STATEMENTS = ("Invalid parameter name", "Execute returned results")
+# RuntimeErrors that mean the Rust connection pool can no longer be used.
+_RUST_BACKEND_ERRORS = ("Failed to acquire", "Failed to get connection")
+
 # Try to import the Rust implementation
 if HAS_ACCELERATION_IMPLEMENTATION:
     try:
@@ -167,6 +181,27 @@ class AcceleratedSQLiteWrapper:
             self._implementation = "python"
             self._initialize_python_db()
 
+    def _handle_rust_error(self, operation: str, error: Exception) -> None:
+        """
+        Apply the fallback rule for a failed Rust call.
+
+        SQL errors are re-raised, because Python would fail on them as well. If
+        this method returns, the caller runs the operation in Python: only this
+        time for input the extension cannot handle (such as a parameter that is
+        not a string), and from now on if the connection pool is unusable.
+        """
+        message = str(error)
+        if isinstance(error, RuntimeError):
+            if message.startswith(_RUST_SQL_ERRORS) and not any(
+                text in message for text in _RUST_UNSUPPORTED_STATEMENTS
+            ):
+                raise error
+            if message.startswith(_RUST_BACKEND_ERRORS):
+                self._use_rust = False
+                _logger.warning("Rust SQLite backend is unusable, switching to Python: %s", error)
+                return
+        _logger.debug("Rust %s failed, using Python fallback: %s", operation, error)
+
     def _initialize_python_db(self):
         """Initialize the Python SQLite database."""
         # Ensure the database file exists and has the proper schema
@@ -209,8 +244,7 @@ class AcceleratedSQLiteWrapper:
                 result_dicts = self._wrapper.execute_query(query, params_dict)
                 return result_dicts
             except Exception as e:
-                # Fallback to Python implementation on error
-                _logger.debug("Rust query execution failed, using Python fallback: %s", e)
+                self._handle_rust_error("query execution", e)
                 return self._python_execute_query(query, params)
         else:
             return self._python_execute_query(query, params)
@@ -252,9 +286,7 @@ class AcceleratedSQLiteWrapper:
                 affected_rows = self._wrapper.execute_update(query, params_dict)
                 return affected_rows
             except Exception as e:
-                # Fallback to Python implementation on error
-                _logger.debug("Rust update execution failed, using Python fallback: %s", e)
-                self._use_rust = False
+                self._handle_rust_error("update execution", e)
                 return self._python_execute_update(query, params)
         else:
             return self._python_execute_update(query, params)
@@ -294,9 +326,7 @@ class AcceleratedSQLiteWrapper:
                 affected_counts = self._wrapper.execute_batch(rust_queries)
                 return affected_counts
             except Exception as e:
-                # Fallback to Python implementation on error
-                _logger.debug("Rust batch execution failed, using Python fallback: %s", e)
-                self._use_rust = False
+                self._handle_rust_error("batch execution", e)
                 return self._python_execute_batch(queries)
         else:
             return self._python_execute_batch(queries)
@@ -347,8 +377,7 @@ class AcceleratedSQLiteWrapper:
                 )
                 return row_id
             except Exception as e:
-                _logger.debug("Rust insert_memory failed, using Python fallback: %s", e)
-                self._use_rust = False
+                self._handle_rust_error("insert_memory", e)
                 return self._python_save_memory(task_description, metadata, datetime, score)
         else:
             return self._python_save_memory(task_description, metadata, datetime, score)
@@ -407,7 +436,7 @@ class AcceleratedSQLiteWrapper:
                     )
                 return parsed_results
             except Exception as e:
-                _logger.debug("Rust FTS5 search failed, using Python fallback: %s", e)
+                self._handle_rust_error("FTS5 search", e)
                 return self._python_search_memories(query, limit)
         else:
             return self._python_search_memories(query, limit)
@@ -492,7 +521,7 @@ class AcceleratedSQLiteWrapper:
                     )
                 return parsed_results
             except Exception as e:
-                _logger.debug("Rust get_all_memories failed, using Python fallback: %s", e)
+                self._handle_rust_error("get_all_memories", e)
                 return self._python_get_all_memories(limit)
         else:
             return self._python_get_all_memories(limit)
