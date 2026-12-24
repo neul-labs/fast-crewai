@@ -110,11 +110,11 @@ class AcceleratedMemoryStorage:
             metadata: Optional metadata associated with the value
 
         Raises:
-            ValueError: If value exceeds maximum allowed size
+            ValueError: If value exceeds the maximum allowed size in UTF-8 bytes
         """
         # Validate input size
         value_str = str(value)
-        if len(value_str) > MAX_MEMORY_VALUE_SIZE:
+        if len(value_str.encode("utf-8", "surrogatepass")) > MAX_MEMORY_VALUE_SIZE:
             raise ValueError(f"Value exceeds maximum allowed size ({MAX_MEMORY_VALUE_SIZE} bytes)")
 
         if self._use_rust:

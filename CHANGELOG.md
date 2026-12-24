@@ -64,6 +64,10 @@ See the [supported-versions policy](SUPPORT.md) for the meaning of releases befo
   it with the Rust FTS5 path ([#28](https://github.com/neul-labs/fast-crewai/pull/28)).
 - Fold diacritics in simple-word Python memory searches to match FTS5
   `unicode61` behavior ([#29](https://github.com/neul-labs/fast-crewai/pull/29)).
+- Measure the 1 MB memory value limit and the 10 MB `AgentMessage.from_json()` limit in
+  UTF-8 bytes instead of characters, as their error messages say. Text with many non-ASCII
+  characters reaches the limits earlier than before
+  ([#52](https://github.com/neul-labs/fast-crewai/issues/52)).
 - Restrict CrewAI to `>=0.5.0,<1.10.0` so installation does not select a release
   whose memory APIs the shim does not support ([#2](https://github.com/neul-labs/fast-crewai/issues/2)).
 - Report the memory, tools, tasks and database components as available in

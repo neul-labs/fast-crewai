@@ -140,10 +140,15 @@ class AgentMessage:
             Deserialized AgentMessage instance
 
         Raises:
-            ValueError: If json_str exceeds maximum allowed size
+            ValueError: If json_str exceeds the maximum allowed size in UTF-8 bytes
         """
-        # Validate input size
-        if len(json_str) > MAX_JSON_SIZE:
+        # Validate input size in bytes
+        data_size = (
+            len(json_str.encode("utf-8", "surrogatepass"))
+            if isinstance(json_str, str)
+            else len(json_str)
+        )
+        if data_size > MAX_JSON_SIZE:
             raise ValueError(f"JSON string exceeds maximum allowed size ({MAX_JSON_SIZE} bytes)")
 
         # Check if Rust implementation should be used
