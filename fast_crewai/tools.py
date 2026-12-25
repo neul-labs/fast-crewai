@@ -462,6 +462,12 @@ class AcceleratedToolExecutor:
                     if len(self._cache) >= self._cache_max_size:
                         self._cleanup_expired_cache(current_time)
 
+                    # Dicts keep insertion order, so the first keys are the oldest.
+                    # A limit of 0 means unlimited, as on the Rust path.
+                    self._cache.pop(cache_key, None)
+                    while 0 < self._cache_max_size <= len(self._cache):
+                        del self._cache[next(iter(self._cache))]
+
                     self._cache[cache_key] = {
                         "result": result,
                         "timestamp": current_time,

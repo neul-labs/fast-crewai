@@ -202,6 +202,35 @@ class TestToolEdgeCases:
         assert len(errors) == 0
         assert len(results) == 10
 
+    def test_full_python_cache_drops_the_oldest_entries(self):
+        """Test that unexpired results stay within cache_max_size."""
+        from fast_crewai import AcceleratedToolExecutor
+
+        executor = AcceleratedToolExecutor(use_rust=False, cache_max_size=3)
+        for n in range(5):
+            executor.execute_tool("search", {"n": n})
+            assert len(executor._cache) <= 3
+
+        for n in (2, 3, 4):
+            executor.execute_tool("search", {"n": n})
+        assert executor.get_stats()["cache_hits"] == 3
+
+        # The first call was evicted, so it runs again and evicts the oldest of the rest.
+        executor.execute_tool("search", {"n": 0})
+        assert executor.get_stats()["cache_hits"] == 3
+        executor.execute_tool("search", {"n": 3})
+        assert executor.get_stats()["cache_hits"] == 4
+        assert len(executor._cache) == 3
+
+    def test_python_cache_without_a_limit(self):
+        """Test that cache_max_size=0 keeps every unexpired result."""
+        from fast_crewai import AcceleratedToolExecutor
+
+        executor = AcceleratedToolExecutor(use_rust=False, cache_max_size=0)
+        for n in range(5):
+            executor.execute_tool("search", {"n": n})
+        assert len(executor._cache) == 5
+
 
 class TestToolPerformance:
     """Performance tests for tool execution."""

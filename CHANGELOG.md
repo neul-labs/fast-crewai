@@ -84,6 +84,9 @@ See the [supported-versions policy](SUPPORT.md) for the meaning of releases befo
 - Report the memory, tools, tasks and database components as available in
   `fast-crewai status` when the Rust extension is loaded
   ([#36](https://github.com/neul-labs/fast-crewai/issues/36)).
+- Drop the oldest results when the Python tool cache is full, so it stays within
+  `cache_max_size` even when no entry has expired
+  ([#65](https://github.com/neul-labs/fast-crewai/issues/65)).
 
 ## [0.1.5] - 2026-05-06
 
