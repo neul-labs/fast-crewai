@@ -71,7 +71,9 @@ jobs:
 
     - name: Build Rust extension
       run: uv run maturin develop
-      continue-on-error: true
+
+    - name: Verify Rust extension is importable
+      run: uv run python -c "import fast_crewai, sys; sys.exit(0 if fast_crewai.is_rust_available() else 1)"
 
     - name: Install latest CrewAI
       if: matrix.crewai != 'locked'
