@@ -14,6 +14,29 @@ permissions:
   contents: read
 
 jobs:
+  docs:
+    name: Build documentation
+    runs-on: ubuntu-latest
+    env:
+      UV_PYTHON: "3.12"
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: true
+        cache-dependency-glob: "pyproject.toml"
+
+    - name: Install documentation dependencies
+      run: uv sync --extra docs
+
+    - name: Build documentation in strict mode
+      run: uv run mkdocs build --strict -f documentation/mkdocs.yml
+
   test:
     name: Test on ${{ matrix.os }} - Python ${{ matrix.python-version }}${{ matrix.crewai != 'locked' && format(' - CrewAI {0}', matrix.crewai) || '' }}
     runs-on: ${{ matrix.os }}
