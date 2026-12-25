@@ -271,6 +271,22 @@ class TestExecutionOrder:
         assert executor._use_rust is use_rust
 
 
+@pytest.mark.parametrize(
+    "method,args",
+    [
+        ("mark_started", ()),
+        ("mark_completed", ()),
+        ("mark_failed", ("boom",)),
+    ],
+)
+def test_python_mark_unknown_task_raises_value_error(method, args):
+    from fast_crewai import AcceleratedTaskExecutor
+
+    executor = AcceleratedTaskExecutor(use_rust=False)
+    with pytest.raises(ValueError, match="Task 'missing' not found"):
+        getattr(executor, method)("missing", *args)
+
+
 def test_rust_task_executor_clear_resets_stats():
     """Clearing tasks also resets execution statistics."""
     core = pytest.importorskip("fast_crewai._core")

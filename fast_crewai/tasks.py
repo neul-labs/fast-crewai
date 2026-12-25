@@ -363,6 +363,8 @@ class AcceleratedTaskExecutor:
         if self._use_rust:
             try:
                 self._executor.mark_started(task_id)
+            except ValueError:
+                raise
             except Exception as e:
                 _logger.debug("Rust mark_started failed: %s", e)
                 self._use_rust = False
@@ -371,14 +373,17 @@ class AcceleratedTaskExecutor:
             self._python_mark_started(task_id)
 
     def _python_mark_started(self, task_id: str) -> None:
-        if task_id in self._tasks:
-            self._tasks[task_id]["state"] = "running"
+        if task_id not in self._tasks:
+            raise ValueError(f"Task '{task_id}' not found")
+        self._tasks[task_id]["state"] = "running"
 
     def mark_completed(self, task_id: str, result: str = "") -> None:
         """Mark a task as completed with a result."""
         if self._use_rust:
             try:
                 self._executor.mark_completed(task_id, result)
+            except ValueError:
+                raise
             except Exception as e:
                 _logger.debug("Rust mark_completed failed: %s", e)
                 self._use_rust = False
@@ -387,16 +392,19 @@ class AcceleratedTaskExecutor:
             self._python_mark_completed(task_id, result)
 
     def _python_mark_completed(self, task_id: str, result: str) -> None:
-        if task_id in self._tasks:
-            self._tasks[task_id]["state"] = "completed"
-            self._tasks[task_id]["result"] = result
-            self._stats["tasks_completed"] += 1
+        if task_id not in self._tasks:
+            raise ValueError(f"Task '{task_id}' not found")
+        self._tasks[task_id]["state"] = "completed"
+        self._tasks[task_id]["result"] = result
+        self._stats["tasks_completed"] += 1
 
     def mark_failed(self, task_id: str, error: str) -> None:
         """Mark a task as failed with an error message."""
         if self._use_rust:
             try:
                 self._executor.mark_failed(task_id, error)
+            except ValueError:
+                raise
             except Exception as e:
                 _logger.debug("Rust mark_failed failed: %s", e)
                 self._use_rust = False
@@ -405,10 +413,11 @@ class AcceleratedTaskExecutor:
             self._python_mark_failed(task_id, error)
 
     def _python_mark_failed(self, task_id: str, error: str) -> None:
-        if task_id in self._tasks:
-            self._tasks[task_id]["state"] = "failed"
-            self._tasks[task_id]["error"] = error
-            self._stats["tasks_failed"] += 1
+        if task_id not in self._tasks:
+            raise ValueError(f"Task '{task_id}' not found")
+        self._tasks[task_id]["state"] = "failed"
+        self._tasks[task_id]["error"] = error
+        self._stats["tasks_failed"] += 1
 
     def get_result(self, task_id: str) -> Optional[str]:
         """Get the result of a completed task."""
