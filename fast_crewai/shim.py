@@ -22,6 +22,9 @@ import warnings
 from importlib import metadata
 from typing import Any, Optional
 
+from packaging.specifiers import SpecifierSet
+from packaging.version import InvalidVersion, Version
+
 # Configure module logger
 _logger = logging.getLogger(__name__)
 
@@ -31,7 +34,6 @@ _original_classes_lock = threading.Lock()
 
 # CrewAI range the shim was written for. Keep in step with pyproject.toml and SUPPORT.md.
 SUPPORTED_CREWAI_RANGE = ">=0.5.0,<1.10.0"
-_FIRST_UNSUPPORTED_CREWAI = (1, 10)
 
 # Components whose replacement classes do work of their own. The Task and Crew
 # wrappers only call CrewAI's methods, so a task patch never counts as acceleration.
@@ -108,14 +110,14 @@ def _installed_crewai_version() -> Optional[str]:
 
 
 def _in_supported_range(version: Optional[str]) -> Optional[bool]:
-    """Whether a CrewAI version is below 1.10. None when it cannot be parsed."""
+    """Whether a CrewAI version is in SUPPORTED_CREWAI_RANGE. None when it cannot be parsed."""
     if version is None:
         return None
     try:
-        major, minor = (int(part) for part in version.split(".")[:2])
-    except ValueError:
+        parsed = Version(version)
+    except InvalidVersion:
         return None
-    return (major, minor) < _FIRST_UNSUPPORTED_CREWAI
+    return SpecifierSet(SUPPORTED_CREWAI_RANGE).contains(parsed, prereleases=True)
 
 
 def _modules_still_using(original: Any) -> list:

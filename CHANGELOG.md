@@ -65,6 +65,9 @@ See the [supported-versions policy](SUPPORT.md) for the meaning of releases befo
   ([#16](https://github.com/neul-labs/fast-crewai/pull/16)).
 - Report a missing task dependency by name instead of as a circular dependency
   in `get_execution_order()` ([#22](https://github.com/neul-labs/fast-crewai/pull/22)).
+- Recognize pre-release and local CrewAI versions such as `1.9rc2` and `2.0b1` in
+  `get_shim_status()["crewai_in_supported_range"]` instead of reporting `None`. This adds
+  `packaging` as a dependency ([#73](https://github.com/neul-labs/fast-crewai/issues/73)).
 - Match whole tokens for simple-word queries in Python memory search, aligning
   it with the Rust FTS5 path ([#28](https://github.com/neul-labs/fast-crewai/pull/28)).
 - Stop the shim from adding its class to a CrewAI module that no longer defines the target
