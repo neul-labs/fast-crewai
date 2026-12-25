@@ -98,6 +98,23 @@ class AgentMessage:
             self._message = None
             self._implementation = "python"
 
+    def to_dict(self) -> dict:
+        """Return a dict containing the message fields."""
+        return {
+            "id": self.id,
+            "sender": self.sender,
+            "recipient": self.recipient,
+            "content": self.content,
+            "timestamp": self.timestamp,
+        }
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, AgentMessage):
+            return NotImplemented
+        return self.to_dict() == other.to_dict()
+
+    __hash__ = None
+
     def to_json(self) -> str:
         """
         Serialize the message to JSON.
@@ -126,6 +143,18 @@ class AgentMessage:
             "timestamp": self.timestamp,
         }
         return json.dumps(data, separators=(",", ":"))
+
+    @classmethod
+    def from_dict(cls, data: dict, use_rust: Optional[bool] = None) -> "AgentMessage":
+        """Create a message from a dictionary of its fields."""
+        return cls(
+            id=data["id"],
+            sender=data["sender"],
+            recipient=data["recipient"],
+            content=data["content"],
+            timestamp=data["timestamp"],
+            use_rust=use_rust,
+        )
 
     @classmethod
     def from_json(cls, json_str: str, use_rust: Optional[bool] = None) -> "AgentMessage":
@@ -295,14 +324,7 @@ class RustSerializer:
                 deserialized_messages = []
                 for json_str in json_strings:
                     msg = AgentMessage.from_json(json_str, use_rust=True)
-                    msg_data = {
-                        "id": msg.id,
-                        "sender": msg.sender,
-                        "recipient": msg.recipient,
-                        "content": msg.content,
-                        "timestamp": msg.timestamp,
-                    }
-                    deserialized_messages.append(msg_data)
+                    deserialized_messages.append(msg.to_dict())
                 return deserialized_messages
             except Exception as e:
                 # Fallback to Python implementation on error

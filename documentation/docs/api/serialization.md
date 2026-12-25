@@ -30,6 +30,12 @@ class AgentMessage:
 | `timestamp` | `int` | Unix timestamp |
 | `use_rust` | `Optional[bool]` | Force Rust or Python implementation |
 
+### Methods
+
+- `to_dict()` -> returns a dict with `id`, `sender`, `recipient`, `content`, and `timestamp`.
+- `from_dict(data, use_rust=None)` -> builds an `AgentMessage` from those five fields.
+- `__eq__` compares messages by those five fields, regardless of backend.
+
 ### Properties
 
 | Property | Type | Description |
