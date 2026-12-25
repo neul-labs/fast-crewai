@@ -8,7 +8,7 @@ systems with zero-copy optimizations and performance improvements.
 import json
 import logging
 import os
-from typing import Optional
+from typing import Any, Mapping, Optional
 
 from ._constants import HAS_ACCELERATION_IMPLEMENTATION
 
@@ -118,14 +118,72 @@ class AgentMessage:
 
     def _python_to_json(self) -> str:
         """Python implementation of JSON serialization for fallback."""
-        data = {
+        return json.dumps(self.to_dict(), separators=(",", ":"))
+
+    def to_dict(self) -> dict:
+        """
+        Return the message as a plain dictionary of its five fields.
+
+        Returns:
+            Dictionary with ``id``, ``sender``, ``recipient``, ``content``
+            and ``timestamp`` keys, suitable for passing to CrewAI,
+            LangGraph state or a queue without a JSON round trip.
+        """
+        return {
             "id": self.id,
             "sender": self.sender,
             "recipient": self.recipient,
             "content": self.content,
             "timestamp": self.timestamp,
         }
-        return json.dumps(data, separators=(",", ":"))
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any], use_rust: Optional[bool] = None) -> "AgentMessage":
+        """
+        Build a message from a dictionary, as produced by :meth:`to_dict`.
+
+        Args:
+            data: Mapping with ``id``, ``sender``, ``recipient``,
+                ``content`` and ``timestamp`` keys. Extra keys are ignored.
+            use_rust: Whether to use the Rust implementation
+
+        Returns:
+            AgentMessage instance
+
+        Raises:
+            ValueError: If ``data`` is not a mapping or a required field
+                is missing.
+        """
+        if not isinstance(data, Mapping):
+            raise ValueError(
+                f"AgentMessage.from_dict requires a mapping, got {type(data).__name__}"
+            )
+        missing = [
+            field
+            for field in ("id", "sender", "recipient", "content", "timestamp")
+            if field not in data
+        ]
+        if missing:
+            raise ValueError(
+                "AgentMessage.from_dict missing required field(s): " + ", ".join(missing)
+            )
+        return cls(
+            id=data["id"],
+            sender=data["sender"],
+            recipient=data["recipient"],
+            content=data["content"],
+            timestamp=data["timestamp"],
+            use_rust=use_rust,
+        )
+
+    def __eq__(self, other: object) -> bool:
+        """Compare the five message fields, not the implementation."""
+        if not isinstance(other, AgentMessage):
+            return NotImplemented
+        return self.to_dict() == other.to_dict()
+
+    # Fields are mutable, so instances are unhashable.
+    __hash__ = None  # type: ignore[assignment]
 
     @classmethod
     def from_json(cls, json_str: str, use_rust: Optional[bool] = None) -> "AgentMessage":
@@ -295,14 +353,7 @@ class RustSerializer:
                 deserialized_messages = []
                 for json_str in json_strings:
                     msg = AgentMessage.from_json(json_str, use_rust=True)
-                    msg_data = {
-                        "id": msg.id,
-                        "sender": msg.sender,
-                        "recipient": msg.recipient,
-                        "content": msg.content,
-                        "timestamp": msg.timestamp,
-                    }
-                    deserialized_messages.append(msg_data)
+                    deserialized_messages.append(msg.to_dict())
                 return deserialized_messages
             except Exception as e:
                 # Fallback to Python implementation on error

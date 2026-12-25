@@ -99,6 +99,39 @@ print(f"From: {message.sender}")
 print(f"Content: {message.content}")
 ```
 
+---
+
+### to_dict / from_dict
+
+Convert to and from a plain dictionary of the five fields, without a JSON
+round trip — for example when passing a message to CrewAI, LangGraph state
+or a queue.
+
+```python
+def to_dict(self) -> dict
+
+@classmethod
+def from_dict(cls, data: Mapping[str, Any], use_rust: Optional[bool] = None) -> AgentMessage
+```
+
+`from_dict` ignores extra keys and raises `ValueError` naming any missing
+required field.
+
+**Example:**
+
+```python
+data = message.to_dict()
+# {"id": "msg-001", "sender": "agent_1", "recipient": "agent_2",
+#  "content": "Hello!", "timestamp": 1700000000}
+
+restored = AgentMessage.from_dict(data)
+assert restored == message
+```
+
+Two messages are equal (`==`) when their five fields are equal, whichever
+implementation (Rust or Python) backs them. Messages are unhashable because
+their fields are mutable.
+
 ## Complete Example
 
 ```python
