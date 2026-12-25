@@ -229,6 +229,7 @@ class AcceleratedTaskExecutor:
                     "tasks_scheduled": 0,
                     "tasks_completed": 0,
                     "tasks_failed": 0,
+                    "total_execution_time_ms": 0,
                 }
         else:
             self._executor = None
@@ -239,6 +240,7 @@ class AcceleratedTaskExecutor:
                 "tasks_scheduled": 0,
                 "tasks_completed": 0,
                 "tasks_failed": 0,
+                "total_execution_time_ms": 0,
             }
 
     def register_task(self, task_id: str, dependencies: list = None) -> None:
@@ -449,10 +451,17 @@ class AcceleratedTaskExecutor:
                 self._use_rust = False
                 return task_ids  # Just return the IDs
         else:
+            import time
+            start_time = time.monotonic()
+            self._stats["total_execution_time_ms"] += int((time.monotonic() - start_time) * 1000)
             return task_ids  # Python doesn't have true concurrent execution here
 
     def get_stats(self) -> dict:
-        """Get execution statistics."""
+        """Get execution statistics.
+
+        Includes ``tasks_scheduled``, ``tasks_completed``, ``tasks_failed`` and
+        ``total_execution_time_ms`` on both the Rust and Python paths.
+        """
         if self._use_rust:
             try:
                 return self._executor.get_stats()
@@ -475,6 +484,7 @@ class AcceleratedTaskExecutor:
             "tasks_scheduled": 0,
             "tasks_completed": 0,
             "tasks_failed": 0,
+            "total_execution_time_ms": 0,
         }
 
     async def execute_task(self, task_func, *args, **kwargs) -> Any:

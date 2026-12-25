@@ -497,12 +497,20 @@ class AcceleratedToolExecutor:
         return len(expired_keys)
 
     def get_stats(self) -> dict:
-        """Get execution statistics."""
+        """Get execution statistics.
+
+        Includes ``total_executions``, ``cache_hits``, ``cache_misses``,
+        ``validation_failures`` and, once a lookup has happened,
+        ``cache_hit_rate_percent`` on both the Rust and Python paths.
+        """
         if self._use_rust:
             return self._executor.get_stats()
-        else:
-            with self._cache_lock:
-                return self._stats.copy()
+        with self._cache_lock:
+            stats = self._stats.copy()
+        lookups = stats["cache_hits"] + stats["cache_misses"]
+        if lookups:
+            stats["cache_hit_rate_percent"] = (stats["cache_hits"] * 100) // lookups
+        return stats
 
     def clear_cache(self) -> int:
         """Clear the result cache. Returns number of entries cleared."""
