@@ -37,12 +37,12 @@ help:
 
 # Installation
 install:
-	pip install -r requirements.txt
-	maturin develop
+	uv sync
+	uv run maturin develop
 
 install-dev:
-	pip install -r requirements-dev.txt
-	maturin develop
+	uv sync --dev
+	uv run maturin develop
 
 # Building
 build:
@@ -50,13 +50,13 @@ build:
 
 # Testing
 test:
-	pytest -v
+	uv run pytest -v
 
 test-fast:
-	pytest -m "not slow and not integration and not performance" -v
+	uv run pytest -m "not slow and not integration and not performance" -v
 
 test-coverage:
-	pytest --cov=fast_crewai --cov-report=html --cov-report=term
+	uv run pytest --cov=fast_crewai --cov-report=html --cov-report=term
 
 test-compatibility:
 	@echo "Running CrewAI compatibility tests..."
@@ -88,12 +88,12 @@ benchmark-keep:
 
 # Code quality
 lint:
-	flake8 fast_crewai tests
-	mypy fast_crewai
+	uv run flake8 fast_crewai tests
+	uv run mypy fast_crewai
 
 format:
-	black fast_crewai tests
-	isort fast_crewai tests
+	uv run black fast_crewai tests
+	uv run isort fast_crewai tests
 
 # Documentation
 docs:
