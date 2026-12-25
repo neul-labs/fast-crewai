@@ -507,7 +507,7 @@ impl AgentMessage {
     #[staticmethod]
     pub fn from_json(json_str: &str) -> PyResult<AgentMessage> {
         serde_json::from_str(json_str).map_err(|e| {
-            PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
+            PyErr::new::<pyo3::exceptions::PyValueError, _>(format!(
                 "Failed to deserialize from JSON: {}",
                 e
             ))

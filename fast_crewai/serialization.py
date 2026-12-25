@@ -173,6 +173,8 @@ class AgentMessage:
                     timestamp=rust_message.timestamp,
                     use_rust=use_rust,
                 )
+            except ValueError:
+                raise
             except Exception as e:
                 # Fallback to Python implementation on error
                 _logger.debug("Rust deserialization failed, using Python fallback: %s", e)
@@ -181,7 +183,16 @@ class AgentMessage:
         try:
             data = json.loads(json_str)
         except json.JSONDecodeError as e:
-            raise ValueError(f"Invalid JSON: {e}")
+            raise ValueError(f"Invalid JSON: {e}") from None
+        if not isinstance(data, dict):
+            raise ValueError("Expected a JSON object")
+        missing = [
+            field
+            for field in ("id", "sender", "recipient", "content", "timestamp")
+            if field not in data
+        ]
+        if missing:
+            raise ValueError(f"Missing required field(s): {', '.join(missing)}")
 
         return cls(
             id=data["id"],
