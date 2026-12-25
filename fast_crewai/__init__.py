@@ -65,7 +65,7 @@ except ImportError:
 
 
 # Import public API from submodules (these provide Python fallbacks)
-from .database import AcceleratedSQLiteWrapper  # noqa: E402
+from .database import AcceleratedSQLiteWrapper, DatabaseError  # noqa: E402
 from .integration import (  # noqa: E402
     AcceleratedMemoryIntegration,
     AcceleratedTaskIntegration,
@@ -92,6 +92,7 @@ __all__ = [
     "AgentMessage",
     "RustSerializer",
     "AcceleratedSQLiteWrapper",
+    "DatabaseError",
     "is_acceleration_available",
     "is_rust_available",
     "get_acceleration_status",

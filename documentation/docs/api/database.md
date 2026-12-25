@@ -4,6 +4,10 @@ High-performance SQLite wrapper with FTS5 full-text search and connection poolin
 
 **Performance:** 11x faster FTS5 search than LIKE queries.
 
+## DatabaseError
+
+`DatabaseError` (subclass of `RuntimeError`) is raised for failed database operations.
+
 ## Class Definition
 
 ```python

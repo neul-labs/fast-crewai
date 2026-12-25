@@ -19,7 +19,12 @@ from ._constants import HAS_ACCELERATION_IMPLEMENTATION
 # Configure module logger
 _logger = logging.getLogger(__name__)
 
+
 # Constants for configuration
+class DatabaseError(RuntimeError):
+    """Error raised when a SQLite database operation fails."""
+
+
 DEFAULT_POOL_SIZE = 5
 DEFAULT_QUERY_LIMIT = 1000
 MAX_QUERY_LIMIT = 10000
@@ -266,7 +271,7 @@ class AcceleratedSQLiteWrapper:
                 # Convert rows to dictionaries
                 return [dict(row) for row in rows]
         except Exception as e:
-            raise Exception(f"Database query failed: {str(e)}")
+            raise DatabaseError(f"Database query failed: {str(e)}") from e
 
     def execute_update(self, query: str, params: Optional[Dict[str, Any]] = None) -> int:
         """
@@ -303,7 +308,7 @@ class AcceleratedSQLiteWrapper:
                 conn.commit()
                 return cursor.rowcount
         except Exception as e:
-            raise Exception(f"Database update failed: {str(e)}")
+            raise DatabaseError(f"Database update failed: {str(e)}") from e
 
     def execute_batch(self, queries: List[tuple]) -> List[int]:
         """
@@ -348,7 +353,7 @@ class AcceleratedSQLiteWrapper:
                 conn.commit()
                 return affected_counts
         except Exception as e:
-            raise Exception(f"Database batch execution failed: {str(e)}")
+            raise DatabaseError(f"Database batch execution failed: {str(e)}") from e
 
     def save_memory(
         self,
