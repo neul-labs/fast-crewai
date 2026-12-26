@@ -181,18 +181,16 @@ def pytest_addoption(parser):
 
 
 def _configure_markers(config):
-    """Configure test collection based on command line options."""
+    """Combine explicit marker selection with the default category filters."""
+    exclusions = []
     if not config.option.run_slow:
-        config.option.markexpr = "not slow"
-
+        exclusions.append("not slow")
     if not config.option.run_integration:
-        if config.option.markexpr:
-            config.option.markexpr += " and not integration"
-        else:
-            config.option.markexpr = "not integration"
-
+        exclusions.append("not integration")
     if not config.option.run_performance:
+        exclusions.append("not performance")
+
+    if exclusions:
         if config.option.markexpr:
-            config.option.markexpr += " and not performance"
-        else:
-            config.option.markexpr = "not performance"
+            exclusions.insert(0, f"({config.option.markexpr})")
+        config.option.markexpr = " and ".join(exclusions)
