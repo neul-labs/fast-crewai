@@ -94,7 +94,7 @@ from fast_crewai.memory import AcceleratedMemoryStorage
 
 # Custom memory storage with specific settings
 memory_storage = AcceleratedMemoryStorage(
-    use_rust=True  # Use Rust backend if available (TF-IDF search)
+    use_rust=True  # Use Rust backend if available (term-frequency search)
 )
 ```
 

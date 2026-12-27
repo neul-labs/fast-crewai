@@ -10,7 +10,7 @@ Comprehensive benchmarks and optimization strategies for Fast-CrewAI.
 | **Tool Execution** | 17x | Heavy tool usage, repeated calls |
 | **Database Search (FTS5)** | 11x | Memory search, full-text queries |
 | **Database Query** | 1.3x | Memory persistence |
-| **Memory Storage** | TF-IDF | Document search, RAG operations |
+| **Memory Storage** | term-frequency | Document search, RAG operations |
 | **Task Execution** | Parallel | Dependency tracking, concurrent workflows |
 
 ## Memory Usage Savings

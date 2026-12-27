@@ -42,7 +42,7 @@ When you import `fast_crewai.shim`, these CrewAI components are automatically re
 
 | Component | Acceleration |
 |-----------|--------------|
-| Memory storage | TF-IDF semantic search |
+| Memory storage | term-frequency cosine search |
 | Database operations | FTS5 full-text search, connection pooling |
 | Tool execution | Result caching, fast JSON validation |
 | Task execution | Dependency tracking, parallel scheduling |
@@ -74,7 +74,7 @@ from fast_crewai import (
     AgentMessage
 )
 
-# High-performance memory with TF-IDF search
+# High-performance memory with term-frequency search
 storage = AcceleratedMemoryStorage(use_rust=True)
 storage.save("Important information about machine learning")
 results = storage.search("machine learning", limit=5)

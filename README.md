@@ -1,6 +1,6 @@
 # Fast-CrewAI
 
-**Rust-powered acceleration for CrewAI** - serde-based message serialization, SQLite FTS5 search with BM25 ranking, TF-IDF memory search and dependency-aware task scheduling, with a one-line shim for existing CrewAI projects.
+**Rust-powered acceleration for CrewAI** - serde-based message serialization, SQLite FTS5 search with BM25 ranking, term-frequency memory search and dependency-aware task scheduling, with a one-line shim for existing CrewAI projects.
 
 > **Status:** The shim does not currently speed up any CrewAI code path, on CrewAI 1.9.3 or on the latest release (1.15.54). It replaces classes in the CrewAI modules that define them, but CrewAI has already imported the originals elsewhere and keeps using them. CrewAI 1.10 also removed most of the classes it targets. The shim now says this at runtime with a `FastCrewAIShimWarning`, and `fast-crewai status` shows the details ([#2](https://github.com/neul-labs/fast-crewai/issues/2), [#4](https://github.com/neul-labs/fast-crewai/issues/4)). The Rust components work when you use them directly. Performance figures are being re-measured end to end on a current CrewAI release ([#3](https://github.com/neul-labs/fast-crewai/issues/3)).
 
@@ -64,7 +64,7 @@ Measured with this release:
 | **Serialization** | 🚀 **serde JSON** | `AgentMessage` serialization in Rust (use directly; not patched into CrewAI) |
 | **Tool Execution** | 🔧 **Use directly** | `AcceleratedToolExecutor` result caching and JSON validation; CrewAI's tool classes are not patched ([#38](https://github.com/neul-labs/fast-crewai/issues/38)) |
 | **Database Search** | 🚀 **FTS5 + BM25** | Full-text search with BM25 relevance ranking |
-| **Memory Storage** | ✅ **TF-IDF search** | Semantic search using cosine similarity |
+| **Memory Storage** | ✅ **term-frequency search** | Semantic search using cosine similarity |
 | **Task Execution** | ✅ **Dependency tracking** | Topological sort and parallel scheduling |
 
 See [BENCHMARK.md](BENCHMARK.md) for detailed performance data.

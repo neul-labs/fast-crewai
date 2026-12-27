@@ -1,12 +1,12 @@
 # Memory Acceleration
 
-Fast-CrewAI provides high-performance memory storage with TF-IDF semantic search, replacing CrewAI's default memory implementations.
+Fast-CrewAI provides high-performance memory storage with term-frequency cosine search, replacing CrewAI's default memory implementations.
 
 ## Overview
 
 | Feature | Description |
 |---------|-------------|
-| **Search Algorithm** | TF-IDF with cosine similarity |
+| **Search Algorithm** | term-frequency with cosine similarity |
 | **Thread Safety** | Full thread safety with `Arc<Mutex<>>` |
 | **Fallback** | Automatic Python fallback on errors |
 
@@ -23,7 +23,7 @@ storage.save("Machine learning is transforming industries")
 storage.save("Deep learning models require large datasets")
 storage.save("Natural language processing enables text analysis")
 
-# Search using TF-IDF semantic similarity
+# Search using term-frequency cosine similarity
 results = storage.search("machine learning", limit=5)
 for result in results:
     print(result)
@@ -99,7 +99,7 @@ results = storage.search(
 
 ### Understanding Results
 
-Results are ranked by TF-IDF cosine similarity:
+Results are ranked by term-frequency cosine similarity:
 
 ```python
 results = storage.search("neural networks", limit=3)
@@ -108,9 +108,9 @@ for i, result in enumerate(results):
     print(f"   Score: {result.get('score', 'N/A')}")
 ```
 
-## TF-IDF Search Algorithm
+## term-frequency Search Algorithm
 
-Fast-CrewAI uses TF-IDF (Term Frequency-Inverse Document Frequency) with cosine similarity for semantic search:
+Fast-CrewAI uses term-frequency cosine similarity (no IDF term) for semantic search:
 
 1. **Term Frequency (TF)**: How often a term appears in a document
 2. **Inverse Document Frequency (IDF)**: How unique a term is across all documents

@@ -10,7 +10,7 @@ Comprehensive benchmarks and optimization strategies for Fast-CrewAI.
 | **Tool Execution** | 🚀 **17.3x** | Heavy tool usage, repeated calls | Result caching + serde validation |
 | **Database Search (FTS5)** | 🚀 **11.2x** | Memory search, full-text queries | FTS5 + BM25 ranking |
 | **Database Query** | 🚀 **1.3x** | Memory persistence | Connection pooling (r2d2) |
-| **Memory Storage** | ✅ **TF-IDF** | Document search, RAG operations | Cosine similarity |
+| **Memory Storage** | ✅ **term-frequency** | Document search, RAG operations | Cosine similarity |
 | **Task Execution** | ✅ **Dependency tracking** | Parallel workflows | Topological sort + Tokio |
 
 ### Memory Usage Savings
@@ -53,7 +53,7 @@ def benchmark_memory():
         storage.save(f"Document {i} with content about machine learning and AI")
     save_time = time.time() - start
 
-    # Test search performance (TF-IDF semantic search)
+    # Test search performance (term-frequency cosine search)
     start = time.time()
     for i in range(100):
         results = storage.search("machine learning", limit=10)
@@ -119,7 +119,7 @@ def benchmark_memory():
         storage.save(doc, {"index": i})
     save_time = time.time() - start
 
-    # Benchmark searches (TF-IDF semantic search)
+    # Benchmark searches (term-frequency cosine search)
     start = time.time()
     for i in range(100):
         results = storage.search("machine learning AI", limit=5)
@@ -147,9 +147,9 @@ storage = AcceleratedMemoryStorage(use_rust=True)
 documents = load_large_dataset()  # 10k+ documents
 
 for doc in documents:
-    storage.save(doc, metadata)  # TF-IDF indexed internally
+    storage.save(doc, metadata)  # term-frequency indexed internally
 
-# Semantic search (TF-IDF with cosine similarity)
+# Semantic search (term-frequency with cosine similarity)
 queries = ["machine learning analysis", "data processing pipeline", "error handling"]
 for query in queries:
     results = storage.search(query, limit=10)
@@ -168,7 +168,7 @@ for doc in documents:
 ```python
 # Optimize for your use case
 storage = AcceleratedMemoryStorage(
-    use_rust=True,  # Force Rust implementation (TF-IDF search)
+    use_rust=True,  # Force Rust implementation (term-frequency search)
 )
 
 # Environment tuning

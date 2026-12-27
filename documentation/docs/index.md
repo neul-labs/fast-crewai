@@ -45,7 +45,7 @@
 | **Serialization** | :rocket: **34x faster** | Agent message serialization using serde |
 | **Tool Execution** | :rocket: **17x faster** | Result caching and JSON validation |
 | **Database Search** | :rocket: **11x faster** | FTS5 full-text search with BM25 ranking |
-| **Memory Storage** | :white_check_mark: **TF-IDF search** | Semantic search using cosine similarity |
+| **Memory Storage** | :white_check_mark: **term-frequency search** | Semantic search using cosine similarity |
 | **Task Execution** | :white_check_mark: **Dependency tracking** | Topological sort and parallel scheduling |
 
 ## Zero-Code Integration

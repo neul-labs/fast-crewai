@@ -226,6 +226,6 @@ def safe_deserialize(json_str: str) -> Optional[AgentMessage]:
 
 1. **Zero-copy parsing**: Direct memory-to-JSON without intermediate objects
 2. **No GIL**: Rust operates outside Python's Global Interpreter Lock
-3. **SIMD**: Hardware-accelerated string processing where available
+3. **Rust string handling**: Parsing and serialization in Rust
 4. **Stack allocation**: Efficient memory usage for small messages
 5. **No GC pressure**: Less Python object creation means less garbage collection

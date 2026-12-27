@@ -1,6 +1,6 @@
 # How It Works
 
-Fast-CrewAI uses a sophisticated monkey patching system to transparently replace Python components with high-performance Rust implementations while maintaining 100% API compatibility.
+Fast-CrewAI uses a monkey patching shim that replaces CrewAI classes in the modules that define them. On current CrewAI versions the replacements do not reach the names CrewAI already imported, so the shim does not accelerate CrewAI code paths yet; the Rust components work when used directly (see the README status note).
 
 ## The Monkey Patching System
 
@@ -9,7 +9,8 @@ When you import `fast_crewai.shim`, the library intercepts CrewAI's module impor
 ```python
 import fast_crewai.shim  # Activates patching
 
-# This import now returns RustMemoryStorage instead of RAGStorage
+# The shim replaces classes where they are defined; see the README status
+# note: CrewAI keeps using the originals it already imported.
 from crewai.memory import RAGStorage
 ```
 
@@ -109,7 +110,7 @@ impl RustMemoryStorage {
     pub fn save(&self, value: &str) -> PyResult<()> { /* ... */ }
 
     pub fn search(&self, query: &str, limit: usize) -> PyResult<Vec<String>> {
-        // TF-IDF cosine similarity search
+        // term-frequency cosine similarity search
         let query_frequencies = self.compute_word_frequencies(query);
 
         let mut scored_results: Vec<(String, f64)> = Vec::new();
@@ -131,7 +132,7 @@ impl RustMemoryStorage {
 
 | Technique | Component | Benefit |
 |-----------|-----------|---------|
-| **SIMD Operations** | Memory search | Vectorized string matching |
+| **Rust Memory Search** | Memory search | Linear scan with cosine similarity |
 | **Zero-Copy** | Serialization | Direct memory access |
 | **Async Runtime** | Task execution | Tokio-based concurrency |
 | **Connection Pooling** | Database | Shared connections with r2d2 |
@@ -180,7 +181,7 @@ class AcceleratedMemoryStorage:
 └─────────────────┘    └──────────────────┘    └─────────────────┘
         │                       │                       │
    ┌────▼────┐             ┌────▼────┐             ┌────▼────┐
-   │ Memory  │             │ SIMD    │             │ SQLite  │
+   │ Memory  │             │ Rust    │             │ SQLite  │
    │ Tools   │             │ Async   │             │ Threading│
    │ Tasks   │             │ Zero-Copy│             │ I/O     │
    └─────────┘             └─────────┘             └─────────┘

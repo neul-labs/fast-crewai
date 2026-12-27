@@ -6,7 +6,7 @@ Complete API documentation for Fast-CrewAI accelerated components.
 
 | Component | Description | Performance |
 |-----------|-------------|-------------|
-| [AcceleratedMemoryStorage](memory.md) | High-performance memory with TF-IDF search | Semantic search |
+| [AcceleratedMemoryStorage](memory.md) | High-performance memory with term-frequency search | Semantic search |
 | [AcceleratedToolExecutor](tools.md) | Tool execution with caching | 17x faster |
 | [AcceleratedTaskExecutor](tasks.md) | Task scheduling with dependency tracking | Parallel execution |
 | [AcceleratedSQLiteWrapper](database.md) | SQLite with FTS5 and pooling | 11x faster search |

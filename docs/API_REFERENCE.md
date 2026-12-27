@@ -6,7 +6,7 @@ Complete API documentation for Fast-CrewAI accelerated components.
 
 ### AcceleratedMemoryStorage
 
-High-performance memory storage with TF-IDF similarity search.
+High-performance memory storage with term-frequency similarity search.
 
 ```python
 from fast_crewai import AcceleratedMemoryStorage
@@ -27,7 +27,7 @@ storage = AcceleratedMemoryStorage(use_rust=True)
 - Falls back to Python implementation on error
 
 **`search(query: str, limit: int = 3, score_threshold: float = 0.35) -> List[Dict[str, Any]]`**
-- Search memory using TF-IDF cosine similarity
+- Search memory using term-frequency cosine similarity
 - Returns top matching results up to limit
 - Results include value, metadata, and timestamp
 
@@ -404,7 +404,7 @@ print(f"Rust available: {is_acceleration_available()}")
 ### Implementation Details
 
 **Memory Storage**
-- Search Algorithm: TF-IDF cosine similarity
+- Search Algorithm: term-frequency cosine similarity
 - Thread Safety: Full thread safety with `Arc<Mutex<>>`
 - Fallback: Automatic Python fallback on errors
 
@@ -437,7 +437,7 @@ print(f"Rust available: {is_acceleration_available()}")
 ```python
 from fast_crewai import AcceleratedMemoryStorage, AcceleratedToolExecutor
 
-# Memory storage with TF-IDF search
+# Memory storage with term-frequency search
 storage = AcceleratedMemoryStorage(use_rust=True)
 storage.save("Important data about machine learning", {"priority": "high"})
 results = storage.search("machine learning", limit=5)

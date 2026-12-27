@@ -13,7 +13,7 @@ Fast-CrewAI uses a **hybrid architecture** combining Python's flexibility with R
 └─────────────────┘    └──────────────────┘    └─────────────────┘
         │                       │                       │
    ┌────▼────┐             ┌────▼────┐             ┌────▼────┐
-   │ Memory  │             │ SIMD    │             │ SQLite  │
+   │ Memory  │             │ Rust    │             │ SQLite  │
    │ Tools   │             │ Async   │             │ Threading│
    │ Tasks   │             │ Zero-Copy│             │ I/O     │
    └─────────┘             └─────────┘             └─────────┘
@@ -79,7 +79,7 @@ impl RustMemoryStorage {
 ```
 
 **Performance Optimizations:**
-- **SIMD Operations**: Vectorized string matching and similarity calculations
+- **Rust Memory Search**: Linear scan with term-frequency cosine similarity
 - **Zero-Copy**: Direct memory access without Python object overhead
 - **Async Runtime**: Tokio-based concurrency for I/O operations
 - **Connection Pooling**: Shared database connections with r2d2
@@ -150,7 +150,7 @@ pub fn search(&self, query: &str, limit: usize) -> PyResult<Vec<String>> {
 ```
 
 **Planned Optimizations:**
-- SIMD-accelerated string matching
+- Rust-backed string matching
 - Parallel search with rayon
 - Memory-mapped storage for large datasets
 - Custom similarity algorithms
@@ -394,7 +394,7 @@ impl AgentMessage {
 
 **Performance Benefits:**
 - **No Python Object Creation**: Direct memory-to-JSON
-- **SIMD JSON Processing**: Hardware-accelerated parsing
+- **serde_json parsing**: Fast JSON processing in Rust
 - **Reduced GC Pressure**: Less Python object allocation
 
 ## Error Handling Strategy
@@ -442,7 +442,7 @@ def save(self, value: Any, metadata: Optional[Dict[str, Any]] = None) -> None:
 
 | Operation | Python | Rust | Improvement |
 |-----------|---------|------|-------------|
-| Memory Search | O(n) | O(n) with SIMD | 10-20x constant factor |
+| Memory Search | O(n) | O(n) Rust loop | Small constant factor |
 | Tool Execution | O(1) + GIL | O(1) no GIL | 2-5x reduced overhead |
 | Task Concurrency | Limited by GIL | True parallelism | 3-5x better utilization |
 | Serialization | O(n) object creation | O(n) zero-copy | 5-10x reduced allocation |
@@ -455,7 +455,7 @@ Python Implementation:     Rust Implementation:
 │ Python Objects      │    │ Raw Data            │
 │ ├─ Wrapper Objects  │    │ ├─ Contiguous Memory│
 │ ├─ Reference Counts │    │ ├─ Zero Allocation  │
-│ ├─ Type Information │    │ └─ SIMD Alignment   │
+│ ├─ Type Information │    │ └─ Rust Search Loop  │
 │ └─ GC Overhead      │    └─ No GC Overhead    │
 └─────────────────────┘    └─────────────────────┘
      ~5x Memory                  Baseline
@@ -498,8 +498,8 @@ maturin build --release --target x86_64-apple-darwin
 
 ### Planned Optimizations
 
-1. **SIMD Vectorization**
-   - Replace string contains with SIMD operations
+1. **Search Loop**
+   - Replace linear scans with indexed lookups
    - Parallel similarity calculations
    - Hardware-accelerated JSON parsing
 

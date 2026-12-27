@@ -145,7 +145,7 @@ print(f"Speedup: {python_time/rust_time:.1f}x")
 
 1. **Zero-copy parsing**: Parses JSON directly without intermediate objects
 2. **No GIL contention**: Rust code runs without Python's Global Interpreter Lock
-3. **SIMD operations**: Hardware-accelerated string processing
+3. **Rust string operations**: Parsing and serialization in Rust
 4. **Efficient memory**: Stack allocation where possible
 
 ## Best Practices

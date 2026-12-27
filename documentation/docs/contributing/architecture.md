@@ -13,7 +13,7 @@ Fast-CrewAI uses a **hybrid architecture** combining Python's flexibility with R
 └─────────────────┘    └──────────────────┘    └─────────────────┘
         │                       │                       │
    ┌────▼────┐             ┌────▼────┐             ┌────▼────┐
-   │ Memory  │             │ SIMD    │             │ SQLite  │
+   │ Memory  │             │ Rust    │             │ SQLite  │
    │ Tools   │             │ Async   │             │ Threading│
    │ Tasks   │             │ Zero-Copy│            │ I/O     │
    └─────────┘             └─────────┘             └─────────┘
@@ -142,7 +142,7 @@ class AcceleratedMemoryStorage:
 
 ### Memory Storage
 
-TF-IDF semantic search implementation:
+term-frequency cosine search implementation:
 
 ```rust
 pub fn search(&self, query: &str, limit: usize) -> PyResult<Vec<String>> {
@@ -338,7 +338,7 @@ Python Implementation:     Rust Implementation:
 │ Python Objects      │    │ Raw Data            │
 │ ├─ Wrapper Objects  │    │ ├─ Contiguous Memory│
 │ ├─ Reference Counts │    │ ├─ Zero Allocation  │
-│ ├─ Type Information │    │ └─ SIMD Alignment   │
+│ ├─ Type Information │    │ └─ Rust Search Loop  │
 │ └─ GC Overhead      │    └─ No GC Overhead    │
 └─────────────────────┘    └─────────────────────┘
      ~5x Memory                  Baseline

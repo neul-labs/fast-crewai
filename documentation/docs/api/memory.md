@@ -1,6 +1,6 @@
 # AcceleratedMemoryStorage
 
-High-performance memory storage with TF-IDF semantic search.
+High-performance memory storage with term-frequency cosine search.
 
 ## Class Definition
 
@@ -65,7 +65,7 @@ storage.save(
 
 ### search
 
-Search memory using TF-IDF cosine similarity.
+Search memory using term-frequency cosine similarity.
 
 ```python
 def search(
@@ -175,7 +175,7 @@ print(f"After reset: {len(storage.get_all())} documents")
 
 ## Search Algorithm
 
-The TF-IDF search algorithm works as follows:
+The term-frequency cosine similarity algorithm works as follows:
 
 1. **Term Frequency (TF)**: Counts how often each word appears in a document
 2. **Inverse Document Frequency (IDF)**: Weights words by their rarity across all documents
