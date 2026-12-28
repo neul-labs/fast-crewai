@@ -20,6 +20,9 @@ def main() -> None:
             )
         for result in db.search_memories_fts("alpha", limit=5):
             print(result["task_description"], result.get("rank"))
+        # Release the database handle before TemporaryDirectory removes the
+        # directory; Windows refuses to delete an open database file.
+        del db
 
 
 if __name__ == "__main__":
