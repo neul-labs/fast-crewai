@@ -223,13 +223,13 @@ make benchmark                      # Test components in isolation
 
 ## 📚 Learn More
 
-- **[Architecture](docs/ARCHITECTURE.md)**: How the acceleration system works under the hood
-- **[API Reference](docs/API_REFERENCE.md)**: Complete API documentation
-- **[Configuration](docs/CONFIGURATION.md)**: Fine-tuning Fast-CrewAI for your needs
-- **[Performance](docs/PERFORMANCE.md)**: Detailed benchmarking and optimization
-- **[Troubleshooting](docs/TROUBLESHOOTING.md)**: Common issues and solutions
+- **[Architecture](https://docs.neullabs.com/fast-crewai/contributing/architecture/)**: How the acceleration system works under the hood
+- **[API Reference](https://docs.neullabs.com/fast-crewai/api/)**: Complete API documentation
+- **[Configuration](https://docs.neullabs.com/fast-crewai/user-guide/configuration/)**: Fine-tuning Fast-CrewAI for your needs
+- **[Performance](https://docs.neullabs.com/fast-crewai/user-guide/performance/)**: Detailed benchmarking and optimization
+- **[Troubleshooting](https://docs.neullabs.com/fast-crewai/contributing/troubleshooting/)**: Common issues and solutions
 
-For complete documentation, visit the [docs/](docs/) directory.
+For the full documentation, visit [docs.neullabs.com/fast-crewai](https://docs.neullabs.com/fast-crewai).
 
 ## 📋 Requirements & Compatibility
 

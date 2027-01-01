@@ -98,6 +98,13 @@ uv run pytest tests/test_memory.py::test_rust_memory_storage -v
 ./scripts/run_tests.sh fast
 ```
 
+### API Keys in Tests
+
+`tests/test_integration.py` skips its model-backed tests when `OPENAI_API_KEY` is not set.
+`scripts/test_crewai_comparison.py` instead substitutes a fake key when neither `OPENAI_API_KEY`
+nor `ANTHROPIC_API_KEY` is set, so it runs offline and costs nothing. Set a real key to compare
+against a live model.
+
 ### Code Quality
 
 ```bash

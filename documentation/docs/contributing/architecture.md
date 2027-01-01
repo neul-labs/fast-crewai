@@ -211,6 +211,49 @@ impl RustSQLiteWrapper {
 }
 ```
 
+### Tool Execution
+
+`AcceleratedToolExecutor` wraps each call in argument validation, a result cache and a
+recursion guard. The Rust side keeps the current depth in a shared counter, so the limit
+holds across threads:
+
+```rust
+#[pyclass]
+pub struct RustToolExecutor {
+    max_recursion_depth: usize,
+    execution_count: Arc<Mutex<usize>>,
+    result_cache: Arc<Mutex<HashMap<String, CachedResult>>>,
+    cache_ttl_secs: u64,
+}
+
+#[pymethods]
+impl RustToolExecutor {
+    /// Check if we can execute (recursion depth check)
+    pub fn can_execute(&self) -> PyResult<bool> {
+        let count = self.execution_count.lock()?;
+        Ok(*count < self.max_recursion_depth)
+    }
+
+    /// Begin execution - returns an execution ID for tracking
+    pub fn begin_execution(&self, tool_name: &str, args: &str) -> PyResult<String> {
+        let mut count = self.execution_count.lock()?;
+
+        if *count >= self.max_recursion_depth {
+            return Err(PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(
+                "Maximum recursion depth exceeded".to_string(),
+            ));
+        }
+
+        *count += 1;
+        Ok(format!("{}:{}", tool_name, args.len()))
+    }
+}
+```
+
+Tool classes are not patched by the shim ([#38](https://github.com/neul-labs/fast-crewai/issues/38));
+use `AcceleratedToolExecutor` directly. See [Tool Acceleration](../user-guide/tools.md) for cache
+TTL, cache size and recursion-limit settings.
+
 ### Task Execution with Tokio
 
 Async task execution:

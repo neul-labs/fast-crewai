@@ -39,6 +39,9 @@ See the [supported-versions policy](SUPPORT.md) for the meaning of releases befo
 
 ### Changed
 
+- Merge the two documentation trees: `documentation/docs/` is now the only source for the
+  docs, and `docs/` keeps a single `README.md` that points at the published site and at
+  `documentation/docs/` ([#122](https://github.com/neul-labs/fast-crewai/issues/122)).
 - Remove unsupported SIMD and TF-IDF claims from the docs, stop the quick start and memory
   guide from saying the shim speeds up CrewAI itself, and correct the MkDocs site metadata
   ([#118](https://github.com/neul-labs/fast-crewai/issues/118)).
