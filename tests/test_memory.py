@@ -38,6 +38,25 @@ class TestAcceleratedMemoryStorage:
         results = storage.search("AI", limit=5)
         assert isinstance(results, list)
 
+    @pytest.mark.parametrize("use_rust", [False, True], ids=["pure-python", "native-extension"])
+    @pytest.mark.parametrize("method", ["get_all", "search"])
+    def test_reads_do_not_expose_stored_records(self, method, use_rust):
+        from fast_crewai import AcceleratedMemoryStorage
+
+        storage = AcceleratedMemoryStorage(use_rust=use_rust)
+        if use_rust and storage.implementation != "rust":
+            pytest.skip("Native memory backend unavailable (see #47)")
+        assert storage.implementation == ("rust" if use_rust else "python")
+        storage.save("first document", {"topic": "AI"})
+
+        records = storage.get_all() if method == "get_all" else storage.search("first")
+        records[0]["value"] = "changed"
+        records.clear()
+
+        assert len(storage) == 1
+        assert storage.get_all()[0]["value"] == "first document"
+        assert storage.search("first")[0]["value"] == "first document"
+
     def test_memory_implementation_detection(self):
         """Test that we can detect which implementation is being used."""
         from fast_crewai import AcceleratedMemoryStorage
