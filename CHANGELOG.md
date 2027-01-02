@@ -56,6 +56,10 @@ See the [supported-versions policy](SUPPORT.md) for the meaning of releases befo
 
 ### Fixed
 
+- Return shallow copies of records from `AcceleratedMemoryStorage.get_all()`
+  and `search()` in the Python fallback so clearing the list or replacing a
+  field no longer changes stored records
+  ([#51](https://github.com/neul-labs/fast-crewai/issues/51)).
 - `AcceleratedSQLiteWrapper.load_memories()` now reads through the Rust extension when
   it is in use, instead of always opening the file with Python's `sqlite3`. On Linux,
   mixing the two could crash the process if the database was in WAL mode
