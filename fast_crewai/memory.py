@@ -214,7 +214,7 @@ class AcceleratedMemoryStorage:
 
         # Sort by recency and limit results
         results.sort(key=lambda x: x.get("timestamp", 0), reverse=True)
-        return results[:limit]
+        return [item.copy() for item in results[:limit]]
 
     def get_all(self) -> List[Dict[str, Any]]:
         """
@@ -240,7 +240,7 @@ class AcceleratedMemoryStorage:
                 self._use_rust = False
                 return self._storage
         else:
-            return self._storage
+            return [item.copy() for item in self._storage]
 
     def reset(self) -> None:
         """Reset memory storage."""
