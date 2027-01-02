@@ -56,10 +56,14 @@ See the [supported-versions policy](SUPPORT.md) for the meaning of releases befo
 
 ### Fixed
 
-- `AcceleratedSQLiteWrapper.load_memories()` now reads through the Rust extension when
-  it is in use, instead of always opening the file with Python's `sqlite3`. On Linux,
-  mixing the two could crash the process if the database was in WAL mode
+- `AcceleratedSQLiteWrapper` no longer opens the file with Python's `sqlite3` while it
+  uses the Rust extension. On Linux, mixing the two could crash the process if the
+  database was in WAL mode. Positional parameters, numbers, `None` and bytes now work
+  on the Rust path, and a call that fails there raises `DatabaseError`
   ([#114](https://github.com/neul-labs/fast-crewai/issues/114)).
+- `AcceleratedSQLiteWrapper.execute_query()` returns `int`, `float`, `str`, `bytes` and
+  `None` on the Rust path, like the Python path, instead of only strings
+  ([#57](https://github.com/neul-labs/fast-crewai/issues/57)).
 - `AcceleratedTaskExecutor` no longer raises `AttributeError` on the Rust path from
   `clear()`, `execute_task()` or a fallback to Python after a Rust error
   ([#67](https://github.com/neul-labs/fast-crewai/issues/67)).
@@ -81,8 +85,7 @@ See the [supported-versions policy](SUPPORT.md) for the meaning of releases befo
 - Treat SQL `LIKE` wildcards literally in Python memory search ([#13](https://github.com/neul-labs/fast-crewai/pull/13)).
 - Return memory IDs as integers on the Rust path as well as the Python path ([#15](https://github.com/neul-labs/fast-crewai/pull/15)).
 - Keep `AcceleratedSQLiteWrapper` on the Rust path after a failed statement. SQL errors
-  are now raised as the extension reports them instead of being retried in Python, and
-  parameters the extension does not support use Python for that call only
+  are now raised as the extension reports them instead of being retried in Python
   ([#60](https://github.com/neul-labs/fast-crewai/issues/60)).
 - Quote search terms before passing them to FTS5 `MATCH`, so punctuation and
   operator-like words do not cause syntax errors or change query meaning

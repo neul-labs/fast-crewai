@@ -167,7 +167,7 @@ Execute a SELECT query with parameters.
 def execute_query(
     self,
     query: str,
-    params: Optional[Dict[str, Any]] = None
+    params: Optional[Any] = None
 ) -> List[Dict[str, Any]]
 ```
 
@@ -176,16 +176,18 @@ def execute_query(
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `query` | `str` | - | SQL SELECT query |
-| `params` | `Optional[Dict]` | `None` | Query parameters |
+| `params` | `Optional[Any]` | `None` | A tuple or list for `?` placeholders, or a dictionary for named ones (`:id`) |
 
-**Returns:** `List[Dict[str, Any]]` - Query results.
+**Returns:** `List[Dict[str, Any]]` - Query results. Values are `int`, `float`, `str`, `bytes` or `None`.
+
+**Raises:** `DatabaseError` if the statement fails. A failed call is not repeated with Python's `sqlite3`.
 
 **Example:**
 
 ```python
 results = db.execute_query(
     "SELECT * FROM long_term_memories WHERE score > ?",
-    params={"1": 0.8}
+    params=(0.8,)
 )
 ```
 
@@ -199,7 +201,7 @@ Execute an UPDATE/INSERT/DELETE query.
 def execute_update(
     self,
     query: str,
-    params: Optional[Dict[str, Any]] = None
+    params: Optional[Any] = None
 ) -> int
 ```
 
@@ -208,7 +210,7 @@ def execute_update(
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `query` | `str` | - | SQL query |
-| `params` | `Optional[Dict]` | `None` | Query parameters |
+| `params` | `Optional[Any]` | `None` | A tuple or list for `?` placeholders, or a dictionary for named ones (`:id`) |
 
 **Returns:** `int` - Number of affected rows.
 
@@ -280,7 +282,7 @@ print(f"\nTotal memories: {len(db.get_all_memories())}")
 # Custom query
 high_score = db.execute_query(
     "SELECT * FROM long_term_memories WHERE score > ?",
-    params={"1": 0.9}
+    params=(0.9,)
 )
 print(f"High score entries: {len(high_score)}")
 

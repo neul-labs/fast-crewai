@@ -12,6 +12,7 @@ import pathlib
 import re
 import sqlite3
 import unicodedata
+from collections.abc import Mapping
 from typing import Any, Dict, List, Optional, Union
 
 from ._constants import HAS_ACCELERATION_IMPLEMENTATION
@@ -28,20 +29,6 @@ class DatabaseError(RuntimeError):
 DEFAULT_POOL_SIZE = 5
 DEFAULT_QUERY_LIMIT = 1000
 MAX_QUERY_LIMIT = 10000
-
-# RuntimeErrors from the Rust extension that report a problem with the SQL itself.
-_RUST_SQL_ERRORS = (
-    "Failed to execute",
-    "Failed to prepare",
-    "Failed to insert",
-    "Failed to commit",
-)
-# Statements that Python's sqlite3 accepts and the Rust extension rejects: named
-# parameters passed without their prefix ({"id": "1"} for ":id"), and statements
-# run by execute_update() that return rows, such as a PRAGMA.
-_RUST_UNSUPPORTED_STATEMENTS = ("Invalid parameter name", "Execute returned results")
-# RuntimeErrors that mean the Rust connection pool can no longer be used.
-_RUST_BACKEND_ERRORS = ("Failed to acquire", "Failed to get connection")
 
 # Try to import the Rust implementation
 if HAS_ACCELERATION_IMPLEMENTATION:
@@ -99,15 +86,24 @@ def _validate_db_path(db_path: str) -> None:
         )
 
 
-def _parse_id(value: Any) -> Optional[int]:
-    """Return a memory id as an int.
+def _adapt(value: Any) -> Any:
+    """Convert a value such as a datetime with the adapters of Python's sqlite3.
 
-    The Rust extension returns every column as a string, while the Python
-    fallback returns SQLite's integer, so normalize to int on both paths.
+    This does not open a database. Values without an adapter are returned as they
+    are, and the Rust extension rejects them if the statement uses them.
     """
-    if value is None:
-        return None
-    return int(value)
+    if value is None or type(value) in (int, float, str, bytes):
+        return value
+    return sqlite3.adapt(value, sqlite3.PrepareProtocol, value)
+
+
+def _rust_params(params: Any) -> Union[Dict[str, Any], List[Any]]:
+    """Prepare the parameters of a statement for the Rust extension."""
+    if not params:
+        return []
+    if isinstance(params, Mapping):
+        return {name: _adapt(value) for name, value in params.items()}
+    return [_adapt(value) for value in params]
 
 
 def _remove_diacritics(value: str) -> str:
@@ -130,6 +126,11 @@ class AcceleratedSQLiteWrapper:
     This class provides a drop-in replacement for CrewAI's database operations
     with connection pooling and performance improvements while maintaining full
     API compatibility.
+
+    The implementation is chosen once, when the wrapper is created. A failed call on
+    the Rust path raises DatabaseError and is not repeated with Python's sqlite3.
+    That is a second copy of SQLite in the process, and on POSIX systems the two
+    copies do not see each other's file locks, which can corrupt the database.
     """
 
     def __init__(
@@ -186,27 +187,6 @@ class AcceleratedSQLiteWrapper:
             self._implementation = "python"
             self._initialize_python_db()
 
-    def _handle_rust_error(self, operation: str, error: Exception) -> None:
-        """
-        Apply the fallback rule for a failed Rust call.
-
-        SQL errors are re-raised, because Python would fail on them as well. If
-        this method returns, the caller runs the operation in Python: only this
-        time for input the extension cannot handle (such as a parameter that is
-        not a string), and from now on if the connection pool is unusable.
-        """
-        message = str(error)
-        if isinstance(error, RuntimeError):
-            if message.startswith(_RUST_SQL_ERRORS) and not any(
-                text in message for text in _RUST_UNSUPPORTED_STATEMENTS
-            ):
-                raise error
-            if message.startswith(_RUST_BACKEND_ERRORS):
-                self._use_rust = False
-                _logger.warning("Rust SQLite backend is unusable, switching to Python: %s", error)
-                return
-        _logger.debug("Rust %s failed, using Python fallback: %s", operation, error)
-
     def _initialize_python_db(self):
         """Initialize the Python SQLite database."""
         # Ensure the database file exists and has the proper schema
@@ -240,17 +220,9 @@ class AcceleratedSQLiteWrapper:
         """
         if self._use_rust:
             try:
-                # Rust implementation requires dict with named parameters
-                # Convert tuple to dict if needed, using :param1, :param2 style
-                if isinstance(params, tuple):
-                    # For tuple params, fall back to Python as Rust expects dict
-                    return self._python_execute_query(query, params)
-                params_dict = params or {}
-                result_dicts = self._wrapper.execute_query(query, params_dict)
-                return result_dicts
+                return self._wrapper.execute_query(query, _rust_params(params))
             except Exception as e:
-                self._handle_rust_error("query execution", e)
-                return self._python_execute_query(query, params)
+                raise DatabaseError(str(e)) from e
         else:
             return self._python_execute_query(query, params)
 
@@ -273,30 +245,26 @@ class AcceleratedSQLiteWrapper:
         except Exception as e:
             raise DatabaseError(f"Database query failed: {str(e)}") from e
 
-    def execute_update(self, query: str, params: Optional[Dict[str, Any]] = None) -> int:
+    def execute_update(self, query: str, params: Optional[Any] = None) -> int:
         """
         Execute an INSERT, UPDATE, or DELETE query.
 
         Args:
             query: SQL query to execute
-            params: Parameters for the query
+            params: Parameters for the query (dict for named params, tuple for positional)
 
         Returns:
             Number of affected rows
         """
         if self._use_rust:
             try:
-                # Convert params to a format Rust can handle
-                params_dict = params or {}
-                affected_rows = self._wrapper.execute_update(query, params_dict)
-                return affected_rows
+                return self._wrapper.execute_update(query, _rust_params(params))
             except Exception as e:
-                self._handle_rust_error("update execution", e)
-                return self._python_execute_update(query, params)
+                raise DatabaseError(str(e)) from e
         else:
             return self._python_execute_update(query, params)
 
-    def _python_execute_update(self, query: str, params: Optional[Dict[str, Any]] = None) -> int:
+    def _python_execute_update(self, query: str, params: Optional[Any] = None) -> int:
         """Python implementation of update execution for fallback."""
         try:
             with sqlite3.connect(self.db_path) as conn:
@@ -322,17 +290,11 @@ class AcceleratedSQLiteWrapper:
         """
         if self._use_rust:
             try:
-                # Convert to format Rust can handle
-                rust_queries = []
-                for query, params in queries:
-                    params_dict = params or {}
-                    rust_queries.append((query, params_dict))
-
-                affected_counts = self._wrapper.execute_batch(rust_queries)
-                return affected_counts
+                return self._wrapper.execute_batch(
+                    [(query, _rust_params(params)) for query, params in queries]
+                )
             except Exception as e:
-                self._handle_rust_error("batch execution", e)
-                return self._python_execute_batch(queries)
+                raise DatabaseError(str(e)) from e
         else:
             return self._python_execute_batch(queries)
 
@@ -375,15 +337,15 @@ class AcceleratedSQLiteWrapper:
             The ID of the inserted row, or None on failure
         """
         if self._use_rust:
+            metadata_json = json.dumps(metadata)
+            score = float(score)
             try:
                 # Use the new Rust insert_memory method for better performance
-                row_id = self._wrapper.insert_memory(
-                    task_description, json.dumps(metadata), datetime, float(score)
+                return self._wrapper.insert_memory(
+                    _adapt(task_description), metadata_json, _adapt(datetime), score
                 )
-                return row_id
             except Exception as e:
-                self._handle_rust_error("insert_memory", e)
-                return self._python_save_memory(task_description, metadata, datetime, score)
+                raise DatabaseError(str(e)) from e
         else:
             return self._python_save_memory(task_description, metadata, datetime, score)
 
@@ -418,31 +380,34 @@ class AcceleratedSQLiteWrapper:
         Returns:
             List of matching memory entries ranked by relevance
         """
+        # Validate and sanitize the limit parameter
+        if not isinstance(limit, int):
+            limit = 10
+        limit = max(1, min(limit, MAX_QUERY_LIMIT))
         if self._use_rust:
             try:
                 # Use the new Rust FTS5 search method
                 results = self._wrapper.search_memories(query, limit)
-                # Parse metadata from JSON strings
-                parsed_results = []
-                for row in results:
-                    try:
-                        metadata = json.loads(row.get("metadata", "{}"))
-                    except (json.JSONDecodeError, TypeError):
-                        metadata = {}
-                    parsed_results.append(
-                        {
-                            "id": _parse_id(row.get("id")),
-                            "task_description": row.get("task_description"),
-                            "metadata": metadata,
-                            "datetime": row.get("datetime"),
-                            "score": float(row.get("score", 0)),
-                            "rank": float(row.get("rank", 0)),
-                        }
-                    )
-                return parsed_results
             except Exception as e:
-                self._handle_rust_error("FTS5 search", e)
-                return self._python_search_memories(query, limit)
+                raise DatabaseError(str(e)) from e
+            # Parse metadata from JSON strings
+            parsed_results = []
+            for row in results:
+                try:
+                    metadata = json.loads(row.get("metadata", "{}"))
+                except (json.JSONDecodeError, TypeError):
+                    metadata = {}
+                parsed_results.append(
+                    {
+                        "id": row.get("id"),
+                        "task_description": row.get("task_description"),
+                        "metadata": metadata,
+                        "datetime": row.get("datetime"),
+                        "score": float(row.get("score", 0)),
+                        "rank": float(row.get("rank", 0)),
+                    }
+                )
+            return parsed_results
         else:
             return self._python_search_memories(query, limit)
 
@@ -509,25 +474,24 @@ class AcceleratedSQLiteWrapper:
         if self._use_rust:
             try:
                 results = self._wrapper.get_all_memories(limit)
-                parsed_results = []
-                for row in results:
-                    try:
-                        metadata = json.loads(row.get("metadata", "{}"))
-                    except (json.JSONDecodeError, TypeError):
-                        metadata = {}
-                    parsed_results.append(
-                        {
-                            "id": _parse_id(row.get("id")),
-                            "task_description": row.get("task_description"),
-                            "metadata": metadata,
-                            "datetime": row.get("datetime"),
-                            "score": float(row.get("score", 0)),
-                        }
-                    )
-                return parsed_results
             except Exception as e:
-                self._handle_rust_error("get_all_memories", e)
-                return self._python_get_all_memories(limit)
+                raise DatabaseError(str(e)) from e
+            parsed_results = []
+            for row in results:
+                try:
+                    metadata = json.loads(row.get("metadata", "{}"))
+                except (json.JSONDecodeError, TypeError):
+                    metadata = {}
+                parsed_results.append(
+                    {
+                        "id": row.get("id"),
+                        "task_description": row.get("task_description"),
+                        "metadata": metadata,
+                        "datetime": row.get("datetime"),
+                        "score": float(row.get("score", 0)),
+                    }
+                )
+            return parsed_results
         else:
             return self._python_get_all_memories(limit)
 
@@ -588,15 +552,9 @@ class AcceleratedSQLiteWrapper:
 
         if self._use_rust:
             try:
-                rows = [
-                    {"metadata": metadata, "datetime": datetime, "score": score}
-                    for metadata, datetime, score in self._wrapper.load_memories(
-                        task_description, latest_n
-                    )
-                ]
+                rows = self._wrapper.load_memories(_adapt(task_description), latest_n)
             except Exception as e:
-                self._handle_rust_error("load_memories", e)
-                rows = self._python_load_memories(task_description, latest_n)
+                raise DatabaseError(str(e)) from e
         else:
             rows = self._python_load_memories(task_description, latest_n)
 

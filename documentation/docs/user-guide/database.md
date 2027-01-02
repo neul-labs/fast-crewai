@@ -103,7 +103,7 @@ results = db.search_memories_fts("learn*", limit=5)  # Matches learning, learned
 ```python
 results = db.execute_query(
     "SELECT * FROM long_term_memories WHERE score > ?",
-    params={"1": 0.8}
+    params=(0.8,)
 )
 ```
 
@@ -112,7 +112,7 @@ results = db.execute_query(
 ```python
 affected = db.execute_update(
     "UPDATE long_term_memories SET score = ? WHERE id = ?",
-    params={"1": 0.95, "2": 123}
+    params=(0.95, 123)
 )
 print(f"Updated {affected} rows")
 ```
@@ -121,9 +121,9 @@ print(f"Updated {affected} rows")
 
 ```python
 queries = [
-    ("INSERT INTO table (col) VALUES (?)", {"1": "value1"}),
-    ("INSERT INTO table (col) VALUES (?)", {"1": "value2"}),
-    ("INSERT INTO table (col) VALUES (?)", {"1": "value3"}),
+    ("INSERT INTO table (col) VALUES (?)", ("value1",)),
+    ("INSERT INTO table (col) VALUES (?)", ("value2",)),
+    ("INSERT INTO table (col) VALUES (?)", ("value3",)),
 ]
 
 results = db.execute_batch(queries)

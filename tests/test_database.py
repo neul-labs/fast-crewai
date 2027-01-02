@@ -1,8 +1,10 @@
 """Tests for AcceleratedSQLiteWrapper."""
 
+import datetime
+
 import pytest
 
-from fast_crewai.database import _RUST_AVAILABLE, AcceleratedSQLiteWrapper
+from fast_crewai.database import _RUST_AVAILABLE, AcceleratedSQLiteWrapper, DatabaseError
 
 
 def _db(tmp_path):
@@ -174,7 +176,8 @@ def test_fts_search_single_word_matches_all_rows_with_it(tmp_path):
     assert all(row["rank"] != 0.0 for row in results)
 
 
-# A failed native call must not turn the native path off for later calls (#60).
+# A failed native call must not turn the native path off for later calls (#60), and it
+# must not be repeated with Python's sqlite3 (#114).
 class _FailingWrapper:
     """Stands in for the native wrapper; every call raises the same error."""
 
@@ -186,6 +189,10 @@ class _FailingWrapper:
 
     execute_query = execute_update = execute_batch = _fail
     insert_memory = search_memories = get_all_memories = load_memories = _fail
+
+
+def _no_python_connection(*args, **kwargs):
+    raise AssertionError("opened the database with Python's sqlite3")
 
 
 _CALLS = [
@@ -210,61 +217,26 @@ def _db_with_failing_wrapper(tmp_path, error):
 
 @pytest.mark.parametrize("call", _CALLS)
 @pytest.mark.parametrize(
-    "message",
-    [
-        "Failed to execute update: near NOT: syntax error",
-        "Failed to prepare query: no such table: missing",
-        "Failed to insert memory: database is locked",
-    ],
-    ids=["execute", "prepare", "insert"],
-)
-def test_sql_error_is_raised_and_native_path_stays_on(tmp_path, call, message):
-    db = _db_with_failing_wrapper(tmp_path, RuntimeError(message))
-
-    with pytest.raises(RuntimeError) as excinfo:
-        call(db)
-
-    assert str(excinfo.value) == message
-    assert db._use_rust is True
-
-
-@pytest.mark.parametrize("call", _CALLS)
-@pytest.mark.parametrize(
     "error",
     [
-        TypeError("'int' object cannot be converted to 'PyString'"),
-        ValueError("search query has no terms"),
-        RuntimeError("Failed to execute query: Invalid parameter name: id"),
-        RuntimeError(
-            "Failed to execute update: Execute returned results - did you mean to call query?"
-        ),
-        RuntimeError("Failed to read row: Invalid column type Null at index: 2"),
+        RuntimeError("Failed to execute update: near NOT: syntax error"),
+        RuntimeError("Failed to read row: Invalid column type Text at index: 2"),
+        RuntimeError("Failed to get connection: timed out waiting for connection"),
+        TypeError("type 'object' is not supported as a SQL parameter"),
+        ValueError("Failed to execute query: no value for parameter :id"),
     ],
-    ids=["type", "value", "parameter-name", "returned-rows", "null-column"],
+    ids=["execute", "read", "connection", "type", "value"],
 )
-def test_unsupported_input_falls_back_for_one_call(tmp_path, call, error):
+def test_native_error_is_raised_and_not_retried_in_python(tmp_path, monkeypatch, call, error):
     db = _db_with_failing_wrapper(tmp_path, error)
+    monkeypatch.setattr("fast_crewai.database.sqlite3.connect", _no_python_connection)
 
-    call(db)
+    with pytest.raises(DatabaseError) as excinfo:
+        call(db)
 
+    assert str(excinfo.value) == str(error)
+    assert excinfo.value.__cause__ is error
     assert db._use_rust is True
-
-
-@pytest.mark.parametrize("call", _CALLS)
-@pytest.mark.parametrize(
-    "message",
-    [
-        "Failed to acquire pool lock: poisoned lock",
-        "Failed to get connection: timed out waiting for connection",
-    ],
-    ids=["lock", "connection"],
-)
-def test_unusable_backend_switches_to_python(tmp_path, call, message):
-    db = _db_with_failing_wrapper(tmp_path, RuntimeError(message))
-
-    call(db)
-
-    assert db._use_rust is False
 
 
 @pytest.mark.parametrize("use_rust", _BACKENDS)
@@ -309,19 +281,150 @@ def test_load_memories_returns_the_latest_rows_with_their_types(tmp_path, use_ru
     assert db.load_memories("Missing") is None
 
 
+@pytest.fixture(params=[False, pytest.param(True, marks=_native_only)], ids=["python", "native"])
+def db(request, tmp_path, monkeypatch):
+    """A wrapper on each path. The native one fails if it opens the file with Python.
+
+    Python's sqlite3 is a second copy of SQLite in the process. On POSIX systems the
+    two copies do not see each other's file locks, which can corrupt the database.
+    """
+    db = AcceleratedSQLiteWrapper(str(tmp_path / "both.db"), use_rust=request.param)
+    if request.param:
+        assert db.implementation == "rust"
+        monkeypatch.setattr("fast_crewai.database.sqlite3.connect", _no_python_connection)
+    return db
+
+
+def _typed(value):
+    """Pair values with their types, because 1 == 1.0 == True."""
+    return [(type(item), item) for item in value]
+
+
+def test_query_returns_sqlite_types(db):
+    [row] = db.execute_query(
+        "SELECT 7 AS a, 0.5 AS b, 'text' AS c, NULL AS d, x'00ff' AS e, 1.0 AS f, '8' AS g"
+    )
+
+    assert list(row) == list("abcdefg")
+    assert _typed(row.values()) == _typed([7, 0.5, "text", None, b"\x00\xff", 1.0, "8"])
+
+
+@pytest.mark.parametrize(
+    "query, params",
+    [
+        ("SELECT ? AS a, ? AS b, ? AS c, ? AS d, ? AS e", (1, 2.5, "x", None, b"\x01")),
+        ("SELECT ? AS a, ? AS b, ? AS c, ? AS d, ? AS e", [1, 2.5, "x", None, b"\x01"]),
+        (
+            "SELECT :a AS a, @b AS b, $c AS c, :d AS d, :e AS e",
+            {"a": 1, "b": 2.5, "c": "x", "d": None, "e": b"\x01", "unused": object()},
+        ),
+    ],
+    ids=["tuple", "list", "dict"],
+)
+def test_query_parameters_keep_their_types(db, query, params):
+    [row] = db.execute_query(query, params)
+
+    assert _typed(row.values()) == _typed([1, 2.5, "x", None, b"\x01"])
+
+
 @_native_only
-def test_load_memories_does_not_open_the_file_with_python(tmp_path, monkeypatch):
-    # Python's sqlite3 is a second copy of SQLite in the process. On POSIX systems the
-    # two copies do not see each other's file locks, which can corrupt the database.
-    db = AcceleratedSQLiteWrapper(str(tmp_path / "load.db"), use_rust=True)
-    db.save_memory("Deploy", {}, "2026-01-01T00:00:00", 1.0)
+def test_named_parameters_may_include_their_prefix(tmp_path):
+    db = AcceleratedSQLiteWrapper(str(tmp_path / "prefix.db"), use_rust=True)
 
-    def no_python_connection(*args, **kwargs):
-        raise AssertionError("opened the database with Python's sqlite3")
+    assert db.execute_query("SELECT :id AS id", {":id": 1}) == [{"id": 1}]
 
-    monkeypatch.setattr("fast_crewai.database.sqlite3.connect", no_python_connection)
 
-    assert db.load_memories("Deploy") == [
-        {"metadata": {}, "datetime": "2026-01-01T00:00:00", "score": 1.0}
+@pytest.mark.parametrize(
+    "query, params",
+    [
+        ("SELECT ?", None),
+        ("SELECT ?", (1, 2)),
+        ("SELECT ?", {"1": 1}),
+        ("SELECT :id", {"other": 1}),
+        ("SELECT ?", (object(),)),
+        ("SELECT ?", (2**63,)),
+    ],
+    ids=["none", "too-many", "no-name", "missing-name", "type", "overflow"],
+)
+def test_parameters_that_do_not_fit_raise(db, query, params):
+    with pytest.raises(DatabaseError):
+        db.execute_query(query, params)
+
+
+def test_update_and_batch_accept_positional_parameters(db):
+    insert = "INSERT INTO long_term_memories (task_description, score) VALUES (?, ?)"
+
+    assert db.execute_update(insert, ("Deploy", 1)) == 1
+    assert db.execute_batch([(insert, ("Ship", 2.5)), (insert, ["Test", None])]) == [1, 1]
+    rows = db.execute_query("SELECT task_description, score FROM long_term_memories ORDER BY id")
+    assert [tuple(row.values()) for row in rows] == [("Deploy", 1.0), ("Ship", 2.5), ("Test", None)]
+
+
+def test_failed_batch_changes_nothing(db):
+    insert = "INSERT INTO long_term_memories (task_description) VALUES (?)"
+
+    with pytest.raises(DatabaseError):
+        db.execute_batch([(insert, ("Deploy",)), (insert, ())])
+
+    assert db.get_all_memories() == []
+
+
+def test_update_accepts_a_statement_that_returns_rows(db):
+    assert db.execute_update("PRAGMA journal_mode=WAL") == -1
+
+    assert db.execute_query("PRAGMA journal_mode") == [{"journal_mode": "wal"}]
+
+
+def test_date_parameters_are_stored_as_text(db):
+    day = datetime.date(2026, 1, 1)
+
+    db.save_memory("Deploy", {}, day, 1.0)
+
+    assert db.get_all_memories()[0]["datetime"] == "2026-01-01"
+    assert len(db.execute_query("SELECT 1 FROM long_term_memories WHERE datetime = ?", (day,))) == 1
+
+
+def test_reads_return_null_and_blob_columns(db):
+    insert = "INSERT INTO long_term_memories (task_description, metadata, score) VALUES (?, ?, 1)"
+    db.execute_update(insert, ("Deploy", b'{"run": 1}'))
+    db.save_memory(None, {"run": 2}, None, 1.0)
+
+    rows = sorted(db.get_all_memories(), key=lambda row: row["id"])
+    assert [(r["task_description"], r["metadata"], r["datetime"]) for r in rows] == [
+        ("Deploy", {"run": 1}, None),
+        (None, {"run": 2}, None),
     ]
-    assert db.load_memories("Missing") is None
+    assert [row["id"] for row in db.search_memories_fts("deploy")] == [1]
+    assert db.load_memories("Deploy") == [
+        {"metadata": b'{"run": 1}', "datetime": None, "score": 1.0}
+    ]
+
+
+def test_search_without_terms_and_limits_outside_the_range(db):
+    for day in (1, 2, 3):
+        db.save_memory(f"Deploy {day}", {}, f"2026-01-0{day}", 1.0)
+
+    assert _descriptions(db.search_memories_fts("")) == ["Deploy 1", "Deploy 2", "Deploy 3"]
+    assert db.search_memories_fts("")[0]["task_description"] == "Deploy 3"
+    assert db.search_memories_fts("  ") == []
+    assert len(db.search_memories_fts("deploy", limit=-1)) == 1
+    assert len(db.search_memories_fts("deploy", limit=None)) == 3
+
+
+@_native_only
+def test_fts_search_treats_nul_as_a_separator(tmp_path):
+    db = _native_db(tmp_path)
+
+    assert len(db.search_memories_fts("billing\0service")) == 1
+
+
+@_native_only
+def test_no_method_opens_the_file_with_python(tmp_path, monkeypatch):
+    db = AcceleratedSQLiteWrapper(str(tmp_path / "calls.db"), use_rust=True)
+    monkeypatch.setattr("fast_crewai.database.sqlite3.connect", _no_python_connection)
+
+    for param in _CALLS:
+        param.values[0](db)
+    db.reset()
+
+    assert db.load_memories("Deploy") is None

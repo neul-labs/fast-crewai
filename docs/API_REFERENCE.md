@@ -221,11 +221,12 @@ db = AcceleratedSQLiteWrapper(
 
 #### Methods
 
-**`execute_query(query: str, params: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]`**
+**`execute_query(query: str, params: Optional[Any] = None) -> List[Dict[str, Any]]`**
 - Execute SELECT query with parameters
-- Returns list of result dictionaries
+- `params` is a tuple or list for `?` placeholders, or a dictionary for named ones
+- Returns list of result dictionaries, with `int`, `float`, `str`, `bytes` or `None` values
 
-**`execute_update(query: str, params: Optional[Dict[str, Any]] = None) -> int`**
+**`execute_update(query: str, params: Optional[Any] = None) -> int`**
 - Execute UPDATE/INSERT/DELETE query
 - Returns number of affected rows
 

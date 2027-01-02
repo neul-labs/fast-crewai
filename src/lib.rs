@@ -1,8 +1,10 @@
 // Allow non_local_definitions for pyo3 macros (older pyo3 version compatibility)
 #![allow(non_local_definitions)]
 
+use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyTuple};
+use pyo3::types::{PyBytes, PyDict, PyFloat, PyInt, PyList, PyString};
+use rusqlite::types::Value as SqlValue;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use std::collections::HashMap;
@@ -910,10 +912,152 @@ impl RustTaskExecutor {
 /// query has no terms.
 fn fts5_literal_query(query: &str) -> String {
     query
-        .split_whitespace()
+        // FTS5 reads the query as a C string, so a NUL would cut it off.
+        .split(|c: char| c.is_whitespace() || c == '\0')
+        .filter(|term| !term.is_empty())
         .map(|term| format!("\"{}\"", term.replace('"', "\"\"")))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+fn sqlite_error(context: &str, error: rusqlite::Error) -> PyErr {
+    PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!("{}: {}", context, error))
+}
+
+/// Convert a Python value to the SQLite type that Python's `sqlite3` gives it
+fn python_to_sql(value: &Bound<'_, PyAny>) -> PyResult<SqlValue> {
+    if value.is_none() {
+        Ok(SqlValue::Null)
+    } else if value.is_instance_of::<PyInt>() {
+        Ok(SqlValue::Integer(value.extract()?))
+    } else if value.is_instance_of::<PyFloat>() {
+        Ok(SqlValue::Real(value.extract()?))
+    } else if value.is_instance_of::<PyString>() {
+        Ok(SqlValue::Text(value.extract()?))
+    } else if let Ok(buffer) = PyBuffer::<u8>::get(value) {
+        Ok(SqlValue::Blob(buffer.to_vec(value.py())?))
+    } else {
+        Err(PyErr::new::<pyo3::exceptions::PyTypeError, _>(format!(
+            "type '{}' is not supported as a SQL parameter",
+            value.get_type().name()?
+        )))
+    }
+}
+
+fn sql_to_python(py: Python<'_>, value: SqlValue) -> PyResult<Bound<'_, PyAny>> {
+    Ok(match value {
+        SqlValue::Null => py.None().into_bound(py),
+        SqlValue::Integer(number) => number.into_pyobject(py)?.into_any(),
+        SqlValue::Real(number) => PyFloat::new(py, number).into_any(),
+        SqlValue::Text(text) => PyString::new(py, &text).into_any(),
+        SqlValue::Blob(bytes) => PyBytes::new(py, &bytes).into_any(),
+    })
+}
+
+/// Bind a dictionary to named placeholders, or a sequence by position.
+///
+/// The keys of a dictionary may include the prefix of the placeholder (":id")
+/// or leave it out ("id"). Keys that the statement does not use are ignored.
+fn bind_params(
+    stmt: &mut rusqlite::Statement<'_>,
+    params: &Bound<'_, PyAny>,
+    context: &str,
+) -> PyResult<()> {
+    let invalid = |message: String| {
+        PyErr::new::<pyo3::exceptions::PyValueError, _>(format!("{}: {}", context, message))
+    };
+    let count = stmt.parameter_count();
+    let mut values = Vec::with_capacity(count);
+
+    if let Ok(named) = params.downcast::<PyDict>() {
+        for index in 1..=count {
+            let name = stmt.parameter_name(index).ok_or_else(|| {
+                invalid(format!(
+                    "placeholder {} has no name, but the parameters are a dictionary",
+                    index
+                ))
+            })?;
+            let value = match named.get_item(name)? {
+                Some(value) => value,
+                // The prefix is one of ":", "@", "$" and "?", so one byte.
+                None => named
+                    .get_item(&name[1..])?
+                    .ok_or_else(|| invalid(format!("no value for parameter {}", name)))?,
+            };
+            values.push(python_to_sql(&value)?);
+        }
+    } else {
+        for value in params.try_iter()? {
+            values.push(python_to_sql(&value?)?);
+        }
+        if values.len() != count {
+            return Err(invalid(format!(
+                "the statement uses {} parameters, but {} were given",
+                count,
+                values.len()
+            )));
+        }
+    }
+
+    for (index, value) in values.into_iter().enumerate() {
+        stmt.raw_bind_parameter(index + 1, value)
+            .map_err(|e| sqlite_error(context, e))?;
+    }
+    Ok(())
+}
+
+/// Run a statement whose parameters are bound and return its rows as dictionaries
+fn fetch_rows<'py>(
+    py: Python<'py>,
+    stmt: &mut rusqlite::Statement<'_>,
+) -> PyResult<Vec<Bound<'py, PyDict>>> {
+    let column_names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+    let mut rows = stmt.raw_query();
+    let mut results = Vec::new();
+
+    while let Some(row) = rows
+        .next()
+        .map_err(|e| sqlite_error("Failed to execute query", e))?
+    {
+        let dict = PyDict::new(py);
+        for (i, name) in column_names.iter().enumerate() {
+            let value: SqlValue = row
+                .get(i)
+                .map_err(|e| sqlite_error("Failed to read row", e))?;
+            dict.set_item(name, sql_to_python(py, value)?)?;
+        }
+        results.push(dict);
+    }
+
+    Ok(results)
+}
+
+/// Run one statement and return the number of rows it changed.
+///
+/// Rows that the statement returns are discarded. The count is then -1 unless it
+/// is a data change, such as INSERT ... RETURNING. Python's `sqlite3` does the same.
+fn run_update(
+    conn: &rusqlite::Connection,
+    query: &str,
+    params: &Bound<'_, PyAny>,
+    context: &str,
+) -> PyResult<i64> {
+    let mut stmt = conn.prepare(query).map_err(|e| sqlite_error(context, e))?;
+    bind_params(&mut stmt, params, context)?;
+
+    let mut rows = stmt.raw_query();
+    while rows.next().map_err(|e| sqlite_error(context, e))?.is_some() {}
+    drop(rows);
+
+    let keyword = query.split_whitespace().next().unwrap_or("");
+    let changes_data = ["INSERT", "UPDATE", "DELETE", "REPLACE"]
+        .iter()
+        .any(|name| keyword.eq_ignore_ascii_case(name));
+    if stmt.column_count() > 0 && !changes_data {
+        Ok(-1)
+    } else {
+        Ok(conn.changes() as i64)
+    }
 }
 
 /// A high-performance SQLite wrapper with FTS5 support
@@ -1009,7 +1153,16 @@ impl RustSQLiteWrapper {
     }
 
     /// Insert a memory into the database
-    pub fn insert_memory(&self, task_description: &str, metadata: &str, datetime: &str, score: f64) -> PyResult<i64> {
+    pub fn insert_memory(
+        &self,
+        task_description: Bound<'_, PyAny>,
+        metadata: &str,
+        datetime: Bound<'_, PyAny>,
+        score: f64,
+    ) -> PyResult<i64> {
+        let task_description = python_to_sql(&task_description)?;
+        let datetime = python_to_sql(&datetime)?;
+
         let pool = self.connection_pool.lock().map_err(|e| {
             PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
                 "Failed to acquire pool lock: {}",
@@ -1038,7 +1191,12 @@ impl RustSQLiteWrapper {
     }
 
     /// Full-text search using FTS5 - returns memories matching the query
-    pub fn search_memories(&self, query: &str, limit: usize) -> PyResult<Vec<HashMap<String, String>>> {
+    pub fn search_memories<'py>(
+        &self,
+        py: Python<'py>,
+        query: &str,
+        limit: usize,
+    ) -> PyResult<Vec<Bound<'py, PyDict>>> {
         let pool = self.connection_pool.lock().map_err(|e| {
             PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
                 "Failed to acquire pool lock: {}",
@@ -1056,61 +1214,47 @@ impl RustSQLiteWrapper {
         // Quote each term so FTS5 matches the user's words literally instead
         // of parsing punctuation and AND/OR/NOT/NEAR as query syntax.
         let fts_query = fts5_literal_query(query);
-        if fts_query.is_empty() {
-            // FTS5 cannot match an empty query; let the caller fall back as
-            // it did before.
-            return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
-                "search query has no terms",
-            ));
-        }
+        let (sql, pattern) = if fts_query.is_empty() {
+            // FTS5 cannot match a query without terms, so look for the blank
+            // text itself, like the Python path does.
+            (
+                "SELECT id, task_description, metadata, datetime, score, 0.0 AS rank
+                 FROM long_term_memories
+                 WHERE task_description LIKE ?1 OR metadata LIKE ?1
+                 ORDER BY datetime DESC
+                 LIMIT ?2",
+                format!("%{}%", query),
+            )
+        } else {
+            // Use FTS5 MATCH for full-text search with BM25 ranking
+            (
+                "SELECT m.id, m.task_description, m.metadata, m.datetime, m.score,
+                        bm25(long_term_memories_fts) as rank
+                 FROM long_term_memories m
+                 JOIN long_term_memories_fts fts ON m.id = fts.rowid
+                 WHERE long_term_memories_fts MATCH ?1
+                 ORDER BY rank
+                 LIMIT ?2",
+                fts_query,
+            )
+        };
 
-        // Use FTS5 MATCH for full-text search with BM25 ranking
-        let mut stmt = conn.prepare(
-            "SELECT m.id, m.task_description, m.metadata, m.datetime, m.score,
-                    bm25(long_term_memories_fts) as rank
-             FROM long_term_memories m
-             JOIN long_term_memories_fts fts ON m.id = fts.rowid
-             WHERE long_term_memories_fts MATCH ?1
-             ORDER BY rank
-             LIMIT ?2"
-        ).map_err(|e| {
-            PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                "Failed to prepare query: {}",
-                e
-            ))
-        })?;
-
-        let rows = stmt.query_map(rusqlite::params![fts_query, limit as i64], |row| {
-            let mut map = HashMap::new();
-            map.insert("id".to_string(), row.get::<_, i64>(0)?.to_string());
-            map.insert("task_description".to_string(), row.get::<_, String>(1)?);
-            map.insert("metadata".to_string(), row.get::<_, String>(2)?);
-            map.insert("datetime".to_string(), row.get::<_, String>(3)?);
-            map.insert("score".to_string(), row.get::<_, f64>(4)?.to_string());
-            map.insert("rank".to_string(), row.get::<_, f64>(5)?.to_string());
-            Ok(map)
-        }).map_err(|e| {
-            PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                "Failed to execute query: {}",
-                e
-            ))
-        })?;
-
-        let mut results = Vec::new();
-        for row in rows {
-            results.push(row.map_err(|e| {
-                PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                    "Failed to read row: {}",
-                    e
-                ))
-            })?);
-        }
-
-        Ok(results)
+        let mut stmt = conn
+            .prepare(sql)
+            .map_err(|e| sqlite_error("Failed to prepare query", e))?;
+        stmt.raw_bind_parameter(1, pattern)
+            .and_then(|_| stmt.raw_bind_parameter(2, limit as i64))
+            .map_err(|e| sqlite_error("Failed to execute query", e))?;
+        fetch_rows(py, &mut stmt)
     }
 
     /// Execute a raw SELECT query and return results
-    pub fn execute_query(&self, query: &str, params: Bound<'_, PyDict>) -> PyResult<Vec<HashMap<String, String>>> {
+    pub fn execute_query<'py>(
+        &self,
+        py: Python<'py>,
+        query: &str,
+        params: Bound<'py, PyAny>,
+    ) -> PyResult<Vec<Bound<'py, PyDict>>> {
         let pool = self.connection_pool.lock().map_err(|e| {
             PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
                 "Failed to acquire pool lock: {}",
@@ -1125,67 +1269,15 @@ impl RustSQLiteWrapper {
             ))
         })?;
 
-        // Convert PyDict to named parameters
-        let mut param_values: Vec<(String, String)> = Vec::new();
-        for (key, value) in params.iter() {
-            let key_str: String = key.extract()?;
-            let value_str: String = value.extract()?;
-            param_values.push((key_str, value_str));
-        }
-
-        let mut stmt = conn.prepare(query).map_err(|e| {
-            PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                "Failed to prepare query: {}",
-                e
-            ))
-        })?;
-
-        // Get column names
-        let column_names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
-
-        // Build params slice for binding
-        let params_slice: Vec<(&str, &dyn rusqlite::ToSql)> = param_values
-            .iter()
-            .map(|(k, v)| (k.as_str(), v as &dyn rusqlite::ToSql))
-            .collect();
-
-        let rows = stmt.query_map(params_slice.as_slice(), |row| {
-            let mut map = HashMap::new();
-            for (i, col_name) in column_names.iter().enumerate() {
-                // Try to extract as string, fallback to debug format for other types
-                let value: String = match row.get::<_, rusqlite::types::Value>(i) {
-                    Ok(rusqlite::types::Value::Null) => "null".to_string(),
-                    Ok(rusqlite::types::Value::Integer(i)) => i.to_string(),
-                    Ok(rusqlite::types::Value::Real(f)) => f.to_string(),
-                    Ok(rusqlite::types::Value::Text(s)) => s,
-                    Ok(rusqlite::types::Value::Blob(b)) => format!("{:?}", b),
-                    Err(_) => "error".to_string(),
-                };
-                map.insert(col_name.clone(), value);
-            }
-            Ok(map)
-        }).map_err(|e| {
-            PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                "Failed to execute query: {}",
-                e
-            ))
-        })?;
-
-        let mut results = Vec::new();
-        for row in rows {
-            results.push(row.map_err(|e| {
-                PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                    "Failed to read row: {}",
-                    e
-                ))
-            })?);
-        }
-
-        Ok(results)
+        let mut stmt = conn
+            .prepare(query)
+            .map_err(|e| sqlite_error("Failed to prepare query", e))?;
+        bind_params(&mut stmt, &params, "Failed to execute query")?;
+        fetch_rows(py, &mut stmt)
     }
 
     /// Execute an INSERT/UPDATE/DELETE query
-    pub fn execute_update(&self, query: &str, params: Bound<'_, PyDict>) -> PyResult<usize> {
+    pub fn execute_update(&self, query: &str, params: Bound<'_, PyAny>) -> PyResult<i64> {
         let pool = self.connection_pool.lock().map_err(|e| {
             PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
                 "Failed to acquire pool lock: {}",
@@ -1200,31 +1292,11 @@ impl RustSQLiteWrapper {
             ))
         })?;
 
-        // Convert PyDict to named parameters
-        let mut param_values: Vec<(String, String)> = Vec::new();
-        for (key, value) in params.iter() {
-            let key_str: String = key.extract()?;
-            let value_str: String = value.extract()?;
-            param_values.push((key_str, value_str));
-        }
-
-        let params_slice: Vec<(&str, &dyn rusqlite::ToSql)> = param_values
-            .iter()
-            .map(|(k, v)| (k.as_str(), v as &dyn rusqlite::ToSql))
-            .collect();
-
-        let affected = conn.execute(query, params_slice.as_slice()).map_err(|e| {
-            PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                "Failed to execute update: {}",
-                e
-            ))
-        })?;
-
-        Ok(affected)
+        run_update(&conn, query, &params, "Failed to execute update")
     }
 
     /// Execute multiple queries in a batch within a transaction
-    pub fn execute_batch(&self, queries: Bound<'_, PyList>) -> PyResult<Vec<usize>> {
+    pub fn execute_batch(&self, queries: Bound<'_, PyList>) -> PyResult<Vec<i64>> {
         let pool = self.connection_pool.lock().map_err(|e| {
             PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
                 "Failed to acquire pool lock: {}",
@@ -1239,65 +1311,34 @@ impl RustSQLiteWrapper {
             ))
         })?;
 
-        // Use a transaction for batch operations
-        let tx = conn.transaction().map_err(|e| {
-            PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                "Failed to start transaction: {}",
-                e
-            ))
-        })?;
+        // Use a transaction for batch operations. It rolls back when dropped.
+        let tx = conn
+            .transaction()
+            .map_err(|e| sqlite_error("Failed to start transaction", e))?;
 
         let mut results = Vec::new();
-
         for item in queries.iter() {
-            // Each item should be a tuple of (query, params_dict)
-            if let Ok(tuple) = item.downcast::<PyTuple>() {
-                if tuple.len() == 2 {
-                    let query: String = tuple.get_item(0)?.extract()?;
-                    let params: Bound<'_, PyDict> = tuple.get_item(1)?.downcast()?.clone();
-
-                    // Convert params
-                    let mut param_values: Vec<(String, String)> = Vec::new();
-                    for (key, value) in params.iter() {
-                        let key_str: String = key.extract()?;
-                        let value_str: String = value.extract()?;
-                        param_values.push((key_str, value_str));
-                    }
-
-                    let params_slice: Vec<(&str, &dyn rusqlite::ToSql)> = param_values
-                        .iter()
-                        .map(|(k, v)| (k.as_str(), v as &dyn rusqlite::ToSql))
-                        .collect();
-
-                    let affected = tx.execute(&query, params_slice.as_slice()).map_err(|e| {
-                        PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                            "Failed to execute batch query: {}",
-                            e
-                        ))
-                    })?;
-
-                    results.push(affected);
-                }
-            }
+            let (query, params): (String, Bound<'_, PyAny>) = item.extract()?;
+            results.push(run_update(
+                &tx,
+                &query,
+                &params,
+                "Failed to execute batch query",
+            )?);
         }
 
-        tx.commit().map_err(|e| {
-            PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                "Failed to commit transaction: {}",
-                e
-            ))
-        })?;
-
+        tx.commit()
+            .map_err(|e| sqlite_error("Failed to commit transaction", e))?;
         Ok(results)
     }
 
-    /// Load the latest memories of one task as (metadata, datetime, score)
-    #[allow(clippy::type_complexity)]
-    pub fn load_memories(
+    /// Load the latest memories of one task
+    pub fn load_memories<'py>(
         &self,
-        task_description: &str,
+        py: Python<'py>,
+        task_description: Bound<'py, PyAny>,
         latest_n: usize,
-    ) -> PyResult<Vec<(Option<String>, Option<String>, Option<f64>)>> {
+    ) -> PyResult<Vec<Bound<'py, PyDict>>> {
         let pool = self.connection_pool.lock().map_err(|e| {
             PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
                 "Failed to acquire pool lock: {}",
@@ -1320,40 +1361,19 @@ impl RustSQLiteWrapper {
                  ORDER BY datetime DESC, score ASC
                  LIMIT ?2",
             )
-            .map_err(|e| {
-                PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                    "Failed to prepare query: {}",
-                    e
-                ))
-            })?;
-
-        let rows = stmt
-            .query_map(
-                rusqlite::params![task_description, latest_n as i64],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .map_err(|e| {
-                PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                    "Failed to execute query: {}",
-                    e
-                ))
-            })?;
-
-        let mut results = Vec::new();
-        for row in rows {
-            results.push(row.map_err(|e| {
-                PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                    "Failed to read row: {}",
-                    e
-                ))
-            })?);
-        }
-
-        Ok(results)
+            .map_err(|e| sqlite_error("Failed to prepare query", e))?;
+        stmt.raw_bind_parameter(1, python_to_sql(&task_description)?)
+            .and_then(|_| stmt.raw_bind_parameter(2, latest_n as i64))
+            .map_err(|e| sqlite_error("Failed to execute query", e))?;
+        fetch_rows(py, &mut stmt)
     }
 
     /// Get all memories ordered by datetime (most recent first)
-    pub fn get_all_memories(&self, limit: usize) -> PyResult<Vec<HashMap<String, String>>> {
+    pub fn get_all_memories<'py>(
+        &self,
+        py: Python<'py>,
+        limit: usize,
+    ) -> PyResult<Vec<Bound<'py, PyDict>>> {
         let pool = self.connection_pool.lock().map_err(|e| {
             PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
                 "Failed to acquire pool lock: {}",
@@ -1368,44 +1388,17 @@ impl RustSQLiteWrapper {
             ))
         })?;
 
-        let mut stmt = conn.prepare(
-            "SELECT id, task_description, metadata, datetime, score
-             FROM long_term_memories
-             ORDER BY datetime DESC
-             LIMIT ?1"
-        ).map_err(|e| {
-            PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                "Failed to prepare query: {}",
-                e
-            ))
-        })?;
-
-        let rows = stmt.query_map([limit as i64], |row| {
-            let mut map = HashMap::new();
-            map.insert("id".to_string(), row.get::<_, i64>(0)?.to_string());
-            map.insert("task_description".to_string(), row.get::<_, String>(1)?);
-            map.insert("metadata".to_string(), row.get::<_, String>(2)?);
-            map.insert("datetime".to_string(), row.get::<_, String>(3)?);
-            map.insert("score".to_string(), row.get::<_, f64>(4)?.to_string());
-            Ok(map)
-        }).map_err(|e| {
-            PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                "Failed to execute query: {}",
-                e
-            ))
-        })?;
-
-        let mut results = Vec::new();
-        for row in rows {
-            results.push(row.map_err(|e| {
-                PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                    "Failed to read row: {}",
-                    e
-                ))
-            })?);
-        }
-
-        Ok(results)
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, task_description, metadata, datetime, score
+                 FROM long_term_memories
+                 ORDER BY datetime DESC
+                 LIMIT ?1",
+            )
+            .map_err(|e| sqlite_error("Failed to prepare query", e))?;
+        stmt.raw_bind_parameter(1, limit as i64)
+            .map_err(|e| sqlite_error("Failed to execute query", e))?;
+        fetch_rows(py, &mut stmt)
     }
 }
 
@@ -1448,5 +1441,6 @@ mod fts5_query_tests {
     #[test]
     fn blank_query_has_no_terms() {
         assert_eq!(fts5_literal_query("   "), "");
+        assert_eq!(fts5_literal_query("\0"), "");
     }
 }
